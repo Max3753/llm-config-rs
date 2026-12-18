@@ -1,0 +1,11 @@
+model = "gpt-5.5"
+approval_policy = "on-request"
+
+[model_providers.openai]
+name = "OpenAI"
+env_key = "OPENAI_API_KEY"
+wire_api = "responses"
+
+[profiles.user-profile]
+model = "user-model"
+model_provider = "openai"

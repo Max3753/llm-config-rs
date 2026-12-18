@@ -1,0 +1,13 @@
+version: 1
+providers:
+  relay:
+    key: env:RELAY_API_KEY
+    targets:
+      - codex
+    api: openai-responses
+    baseURL: https://relay.example/v1
+    models:
+      - id: relay-one
+        name: Relay One
+      - id: relay-two
+        name: Relay Two

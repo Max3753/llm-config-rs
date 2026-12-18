@@ -1,0 +1,28 @@
+# Profile-level settings outside the llm-pi-ai entry remain unmanaged.
+- id: unrelated-entry
+  config:
+    enabled: true
+- id: llm-pi-ai
+  name: test dsh profile
+  config:
+    providers:
+      # This comment is part of the fixture and must remain available verbatim.
+      managed-provider:
+        apiKeyEnv: TEST_DSH_API_KEY
+        baseURL: https://api.example.invalid
+        extensionField: keep-me
+      user-provider:
+        apiKeyEnv: TEST_USER_API_KEY
+        model: test-model
+      dsh-provider:
+        apiKeyEnv: TEST_API_KEY
+        api: openai-completions
+        baseURL: https://api.example.com/v1
+        models:
+          - id: test-model
+            name: Test Model
+  profileMetadata:
+    note: not managed by llm-config
+- id: trailing-entry
+  config:
+    enabled: false

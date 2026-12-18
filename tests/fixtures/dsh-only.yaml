@@ -1,0 +1,11 @@
+version: 1
+providers:
+  dsh-provider:
+    key: file:TEST_API_KEY
+    targets:
+      - dsh
+    api: openai-completions
+    baseURL: https://api.example.com/v1
+    models:
+      - id: test-model
+        name: Test Model

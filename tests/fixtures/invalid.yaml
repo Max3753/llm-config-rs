@@ -1,0 +1,8 @@
+version: 1
+providers:
+  test-provider:
+    key: INVALID_KEY
+    targets: []
+    api: openai-completions
+    baseURL: ""
+    models: []

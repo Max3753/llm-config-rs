@@ -1,0 +1,9 @@
+/target/
+/.env
+/.env.*
+!.env.example
+*.local
+secrets.env
+*.secret
+*.key
+*.pem

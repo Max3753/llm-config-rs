@@ -1,0 +1,8 @@
+{
+  "provider": {
+    "example-provider": {
+      "name": "Example"
+    }
+  },
+  "theme": "dark"
+}
