@@ -57,19 +57,30 @@ pub(crate) struct ModelDraft {
 
 impl GuiApp {
     pub(crate) fn new(manifest_path: String) -> Self {
-        let (manifest, mut load_error) = match Manifest::from_file(&manifest_path) {
-            Ok(manifest) => (Some(manifest), None),
-            Err(error) => (None, Some(format!("failed to read manifest: {error}"))),
+        let doctor_report = crate::doctor::discover();
+        let manifest_path =
+            if manifest_path.trim().is_empty() && doctor_report.manifest_paths.len() == 1 {
+                doctor_report.manifest_paths[0].display().to_string()
+            } else {
+                manifest_path
+            };
+        let (manifest, mut load_error) = if manifest_path.trim().is_empty() {
+            (None, None)
+        } else {
+            match Manifest::from_file(&manifest_path) {
+                Ok(manifest) => (Some(manifest), None),
+                Err(error) => (None, Some(format!("failed to read manifest: {error}"))),
+            }
         };
         if let Some(manifest) = &manifest
             && let Err(errors) = manifest.validate()
         {
             load_error = Some(format!("manifest validation failed: {}", errors.join("; ")));
         }
+        let has_manifest = manifest.is_some();
         let selected_provider = manifest
             .as_ref()
             .and_then(|manifest| manifest.providers.keys().next().cloned());
-        let doctor_report = crate::doctor::discover();
         let config_path = doctor_report
             .first_target_path("opencode")
             .map(|path| path.display().to_string())
@@ -104,7 +115,11 @@ impl GuiApp {
             model_fetch_receiver: None,
             fetched_models: Vec::new(),
             selected_fetched_models: HashSet::new(),
-            active_view: WorkspaceView::Overview,
+            active_view: if has_manifest {
+                WorkspaceView::Overview
+            } else {
+                WorkspaceView::Targets
+            },
             provider_filter: String::new(),
         };
         app.refresh_secret_status();
@@ -113,11 +128,16 @@ impl GuiApp {
     }
 
     pub(crate) fn reload_manifest(&mut self) {
-        let path = self.manifest_path.trim().to_string();
+        let path = if self.manifest_path.trim().is_empty()
+            && self.doctor_report.manifest_paths.len() == 1
+        {
+            self.doctor_report.manifest_paths[0].display().to_string()
+        } else {
+            self.manifest_path.trim().to_string()
+        };
         if path.is_empty() {
             self.manifest = None;
-            self.load_error =
-                Some(tr(self.language, "Enter a manifest path", "请输入配置清单路径").to_string());
+            self.load_error = None;
         } else {
             let (manifest, mut load_error) = match Manifest::from_file(&path) {
                 Ok(manifest) => (Some(manifest), None),
@@ -143,6 +163,11 @@ impl GuiApp {
         self.refresh_secret_status();
         self.reset_model_fetch();
         self.start_reachability_check();
+        self.active_view = if self.manifest.is_some() {
+            WorkspaceView::Overview
+        } else {
+            WorkspaceView::Targets
+        };
     }
 
     pub(crate) fn refresh_doctor(&mut self) {

@@ -270,7 +270,7 @@ crates/
 基础只读 GUI 可通过可选 feature 启动：
 
 ```powershell
-cargo run --features gui -- gui <manifest-path>
+cargo run --features gui -- gui [manifest-path]
 ```
 
 当前原型提供中英界面切换、provider 列表与详情、provider 新增/编辑、密钥引用来源下拉选择与状态，以及 OpenCode、dsh、Codex 的只读 plan 预览。启动后会自动发现本地配置路径；“本地配置文件”区域可以刷新路径并选择目标文件用于只读计划预览，顶部可以直接输入并重新加载 manifest。provider 管理页会在后台自动检查各 target 的 endpoint 可达性，并可手动刷新。模型可继续手动添加，也可按编辑器中第一个已选 target 请求 `/models` 列表，再勾选要加入草稿的项目。此请求只在用户点击“获取模型列表”后执行。编辑内容先保存在内存中；写入 manifest 需要指定输出路径并勾选确认。密钥状态只显示来源是否可用，不读取或显示密钥内容。GUI 尚未接入目标配置的 apply/restore 和自定义 target。

@@ -65,7 +65,7 @@ enum Command {
 }
 
 fn usage() -> &'static str {
-    "usage:\n  llm-config-rs validate <manifest-path>\n  llm-config-rs list <manifest-path>\n  llm-config-rs show <manifest-path> <provider-id>\n  llm-config-rs detect <config-path>\n  llm-config-rs detect --target <target>\n  llm-config-rs doctor\n  llm-config-rs plan <manifest-path> <opencode-config-path>\n  llm-config-rs plan --target dsh <manifest-path> <dsh-config-path>\n  llm-config-rs plan --target codex <manifest-path> <codex-config-path>\n  llm-config-rs plan --target <custom> --adapter <program> <manifest-path> <config-path>\n  llm-config-rs apply --yes <manifest-path> <opencode-config-path> <backup-path> <prepared-path>\n  llm-config-rs apply --yes --target dsh <manifest-path> <dsh-config-path> <backup-path> <prepared-path>\n  llm-config-rs apply --yes --target codex <manifest-path> <codex-config-path> <backup-path> <prepared-path>\n  llm-config-rs apply --yes --target <custom> --adapter <program> <manifest-path> <config-path> <backup-path> <prepared-path>\n  llm-config-rs restore --yes <backup-path> <opencode-config-path>\n  llm-config-rs restore --yes --target dsh <backup-path> <dsh-config-path>\n  llm-config-rs restore --yes --target codex <backup-path> <codex-config-path>\n  llm-config-rs secrets check <manifest-path>\n  llm-config-rs probe [--deep] <manifest-path>\n  llm-config-rs probe [--deep] --target <target> <manifest-path>\n  llm-config-rs gui <manifest-path>"
+    "usage:\n  llm-config-rs validate <manifest-path>\n  llm-config-rs list <manifest-path>\n  llm-config-rs show <manifest-path> <provider-id>\n  llm-config-rs detect <config-path>\n  llm-config-rs detect --target <target>\n  llm-config-rs doctor\n  llm-config-rs plan <manifest-path> <opencode-config-path>\n  llm-config-rs plan --target dsh <manifest-path> <dsh-config-path>\n  llm-config-rs plan --target codex <manifest-path> <codex-config-path>\n  llm-config-rs plan --target <custom> --adapter <program> <manifest-path> <config-path>\n  llm-config-rs apply --yes <manifest-path> <opencode-config-path> <backup-path> <prepared-path>\n  llm-config-rs apply --yes --target dsh <manifest-path> <dsh-config-path> <backup-path> <prepared-path>\n  llm-config-rs apply --yes --target codex <manifest-path> <codex-config-path> <backup-path> <prepared-path>\n  llm-config-rs apply --yes --target <custom> --adapter <program> <manifest-path> <config-path> <backup-path> <prepared-path>\n  llm-config-rs restore --yes <backup-path> <opencode-config-path>\n  llm-config-rs restore --yes --target dsh <backup-path> <dsh-config-path>\n  llm-config-rs restore --yes --target codex <backup-path> <codex-config-path>\n  llm-config-rs secrets check <manifest-path>\n  llm-config-rs probe [--deep] <manifest-path>\n  llm-config-rs probe [--deep] --target <target> <manifest-path>\n  llm-config-rs gui [manifest-path]"
 }
 
 fn parse_args(args: &[String]) -> Result<Command, String> {
@@ -195,6 +195,9 @@ fn parse_args(args: &[String]) -> Result<Command, String> {
         }),
         "secrets" => Err(usage().to_string()),
         "probe" => parse_probe_args(args),
+        "gui" if args.len() == 2 => Ok(Command::Gui {
+            manifest_path: String::new(),
+        }),
         "gui" if args.len() == 3 => Ok(Command::Gui {
             manifest_path: args[2].clone(),
         }),
