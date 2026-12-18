@@ -58,6 +58,7 @@ pub(crate) struct ModelDraft {
 impl GuiApp {
     pub(crate) fn new(manifest_path: String) -> Self {
         let doctor_report = crate::doctor::discover();
+        let manifest_path = normalize_path_input(&manifest_path);
         let manifest_path =
             if manifest_path.trim().is_empty() && doctor_report.manifest_paths.len() == 1 {
                 doctor_report.manifest_paths[0].display().to_string()
@@ -133,7 +134,7 @@ impl GuiApp {
         {
             self.doctor_report.manifest_paths[0].display().to_string()
         } else {
-            self.manifest_path.trim().to_string()
+            normalize_path_input(&self.manifest_path)
         };
         if path.is_empty() {
             self.manifest = None;
@@ -567,7 +568,7 @@ impl GuiApp {
             );
             return;
         }
-        let output_path = self.output_path.trim();
+        let output_path = normalize_path_input(&self.output_path);
         if output_path.is_empty() {
             self.save_message = Some(
                 tr(
@@ -606,9 +607,10 @@ impl GuiApp {
                 return;
             }
         };
-        match std::fs::write(output_path, yaml) {
+        match std::fs::write(&output_path, yaml) {
             Ok(()) => {
-                self.manifest_path = output_path.to_string();
+                self.output_path = output_path.clone();
+                self.manifest_path = output_path.clone();
                 self.manifest_dirty = false;
                 self.confirm_write = false;
                 self.save_message = Some(format!(
@@ -637,11 +639,12 @@ impl GuiApp {
             self.plan_error = Some(format!("manifest is invalid: {}", errors.join("; ")));
             return;
         }
-        if self.config_path.trim().is_empty() {
+        self.config_path = normalize_path_input(&self.config_path);
+        if self.config_path.is_empty() {
             self.plan_error = Some("enter a target config path first".to_string());
             return;
         }
-        let path = Path::new(self.config_path.trim());
+        let path = Path::new(&self.config_path);
         let result = match self.target.as_str() {
             "opencode" => crate::opencode::read_providers(path)
                 .and_then(|current| build_plan(manifest, &current)),

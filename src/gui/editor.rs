@@ -40,6 +40,31 @@ impl GuiApp {
                 ui.text_edit_singleline(&mut draft.id);
             });
             ui.horizontal(|ui| {
+                ui.label(tr(language, "Provider mode", "服务商模式"));
+                let mut preset = draft.preset.clone();
+                egui::ComboBox::from_id_salt("editor-provider-mode")
+                    .selected_text(match preset.as_deref() {
+                        Some("dsh") => "dsh preset",
+                        _ => tr(language, "Standard provider", "标准服务商"),
+                    })
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(
+                            &mut preset,
+                            None,
+                            tr(language, "Standard provider", "标准服务商"),
+                        );
+                        ui.selectable_value(&mut preset, Some("dsh".to_string()), "dsh preset");
+                    });
+                if preset != draft.preset {
+                    draft.preset = preset;
+                    if draft.preset.is_some() {
+                        draft.targets = vec!["dsh".to_string()];
+                    } else if draft.targets.is_empty() || draft.targets == ["dsh"] {
+                        draft.targets = vec!["opencode".to_string()];
+                    }
+                }
+            });
+            ui.horizontal(|ui| {
                 ui.label(tr(language, "Key reference", "密钥引用"));
                 egui::ComboBox::from_id_salt("editor-key-channel")
                     .selected_text(match draft.key_channel {

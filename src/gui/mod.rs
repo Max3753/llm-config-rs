@@ -27,16 +27,53 @@ impl KeyChannel {
 }
 
 pub fn run(manifest_path: String) -> Result<(), String> {
-    let options = eframe::NativeOptions::default();
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_inner_size([1280.0, 840.0])
+            .with_min_inner_size([980.0, 640.0]),
+        ..Default::default()
+    };
     eframe::run_native(
         "llm-config-rs",
         options,
         Box::new(move |creation_context| {
             install_cjk_font(&creation_context.egui_ctx);
+            configure_ui(&creation_context.egui_ctx);
             Ok(Box::new(GuiApp::new(manifest_path)))
         }),
     )
     .map_err(|error| error.to_string())
+}
+
+fn configure_ui(context: &egui::Context) {
+    let mut style = (*context.style()).clone();
+    style.spacing.item_spacing = egui::vec2(8.0, 8.0);
+    style.spacing.button_padding = egui::vec2(10.0, 6.0);
+    style.spacing.interact_size = egui::vec2(40.0, 28.0);
+    style.visuals = egui::Visuals::dark();
+    style.visuals.panel_fill = egui::Color32::from_rgb(24, 27, 32);
+    style.visuals.window_fill = egui::Color32::from_rgb(29, 33, 39);
+    style.visuals.extreme_bg_color = egui::Color32::from_rgb(15, 17, 21);
+    style.visuals.faint_bg_color = egui::Color32::from_rgb(35, 40, 47);
+    style.visuals.selection.bg_fill = egui::Color32::from_rgb(30, 94, 104);
+    style.visuals.selection.stroke =
+        egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(112, 220, 210));
+    style.visuals.hyperlink_color = egui::Color32::from_rgb(112, 220, 210);
+    context.set_style(style);
+}
+
+fn normalize_path_input(value: &str) -> String {
+    let mut path = value.trim().to_string();
+    let quoted = [('"', '"'), ('\'', '\''), ('“', '”'), ('‘', '’')];
+    for (opening, closing) in quoted {
+        if path.starts_with(opening) && path.ends_with(closing) && path.len() >= 2 {
+            path = path[opening.len_utf8()..path.len() - closing.len_utf8()]
+                .trim()
+                .to_string();
+            break;
+        }
+    }
+    path
 }
 
 fn install_cjk_font(context: &egui::Context) {
@@ -137,11 +174,19 @@ impl eframe::App for GuiApp {
                     ui.heading("llm-config-rs");
                     ui.separator();
                     ui.label(tr(self.language, "Manifest", "配置清单"));
-                    ui.add_sized(
-                        [360.0, 24.0],
-                        egui::TextEdit::singleline(&mut self.manifest_path),
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.manifest_path)
+                            .desired_width(420.0)
+                            .hint_text(tr(
+                                self.language,
+                                "Path, optionally wrapped in quotes",
+                                "路径可带引号，例如“D:\\work\\manifest.yaml”",
+                            )),
                     );
-                    if ui.button(tr(self.language, "Reload", "重新加载")).clicked() {
+                    if ui
+                        .button(tr(self.language, "Open / reload", "打开 / 重新加载"))
+                        .clicked()
+                    {
                         reload_manifest = true;
                     }
                     ui.separator();
@@ -312,6 +357,27 @@ fn status_color(status: Option<bool>) -> egui::Color32 {
 
 fn status_badge(ui: &mut egui::Ui, text: impl Into<egui::RichText>, color: egui::Color32) {
     ui.colored_label(color, text);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::normalize_path_input;
+
+    #[test]
+    fn normalizes_quoted_manifest_paths() {
+        assert_eq!(
+            normalize_path_input(r#""D:\work\manifest.yaml""#),
+            r"D:\work\manifest.yaml"
+        );
+        assert_eq!(
+            normalize_path_input("“D:\\work\\manifest.yaml”"),
+            r"D:\work\manifest.yaml"
+        );
+        assert_eq!(
+            normalize_path_input("  D:\\work\\manifest.yaml  "),
+            r"D:\work\manifest.yaml"
+        );
+    }
 }
 
 fn clone_manifest(manifest: &Manifest) -> Manifest {

@@ -5,6 +5,11 @@ impl GuiApp {
     pub(crate) fn draw_local_config_paths(&mut self, ui: &mut egui::Ui) {
         let language = self.language;
         ui.heading(tr(language, "Local configuration files", "本地配置文件"));
+        ui.label(tr(
+            language,
+            "Select a manifest and a target file for inspection.",
+            "选择配置清单和目标文件进行检查。",
+        ));
         if ui
             .button(tr(language, "Refresh local paths", "刷新本地路径"))
             .clicked()
@@ -58,14 +63,14 @@ impl GuiApp {
         }
 
         ui.separator();
-        ui.label(tr(language, "Manifest candidates", "配置清单候选路径"));
+        ui.heading(tr(language, "Manifest candidates", "配置清单候选路径"));
         let mut selected_manifest = None;
         if self.doctor_report.manifest_paths.is_empty() {
             ui.small(tr(language, "No candidates found", "未找到候选路径"));
         }
         for path in self.doctor_report.manifest_paths.clone() {
             ui.horizontal_wrapped(|ui| {
-                ui.label(path.display().to_string());
+                ui.monospace(path.display().to_string());
                 if self.manifest_path == path.display().to_string() {
                     status_badge(
                         ui,

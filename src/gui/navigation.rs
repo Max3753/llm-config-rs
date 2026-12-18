@@ -4,7 +4,17 @@ use super::*;
 impl GuiApp {
     pub(crate) fn draw_workspace_summary(&self, ui: &mut egui::Ui) {
         let language = self.language;
-        ui.heading(tr(language, "Workspace", "工作区"));
+        ui.horizontal(|ui| {
+            ui.heading(tr(language, "Workspace", "工作区"));
+            ui.label(
+                egui::RichText::new(tr(
+                    language,
+                    "local configuration control center",
+                    "本地配置控制中心",
+                ))
+                .weak(),
+            );
+        });
         ui.horizontal_wrapped(|ui| {
             if self.load_error.is_some() {
                 status_badge(
@@ -72,10 +82,15 @@ impl GuiApp {
                 );
             }
         });
+        ui.add_space(2.0);
         ui.small(format!(
             "{}: {}",
             tr(language, "Manifest path", "配置路径"),
-            self.manifest_path
+            if self.manifest_path.is_empty() {
+                tr(language, "Choose a manifest to begin", "请选择配置清单开始")
+            } else {
+                &self.manifest_path
+            }
         ));
     }
 
@@ -87,7 +102,12 @@ impl GuiApp {
                 ui.small(format!("{}", manifest.providers.len()));
             }
             if ui
-                .button("+")
+                .add_enabled(
+                    self.manifest.is_some(),
+                    egui::Button::new("+")
+                        .min_size(egui::vec2(28.0, 28.0))
+                        .fill(egui::Color32::from_rgb(35, 92, 96)),
+                )
                 .on_hover_text(tr(language, "New provider", "新增服务商"))
                 .clicked()
             {
@@ -116,7 +136,19 @@ impl GuiApp {
             ui.small(error);
         }
         let Some(manifest) = self.manifest.as_ref() else {
-            ui.label(tr(language, "No manifest loaded", "尚未加载配置"));
+            ui.add_space(8.0);
+            ui.heading(tr(language, "Choose a workspace", "选择工作区"));
+            ui.label(tr(
+                language,
+                "Load a manifest from the Targets view, or enter a path above.",
+                "请在“目标”视图加载配置清单，或在顶部输入路径。",
+            ));
+            if ui
+                .button(tr(language, "Open Targets", "打开目标视图"))
+                .clicked()
+            {
+                self.active_view = WorkspaceView::Targets;
+            }
             return;
         };
         let provider_rows = manifest
@@ -146,6 +178,11 @@ impl GuiApp {
             let selected = self.selected_provider.as_deref() == Some(provider_id.as_str());
             let (reachability_label, reachability_color) = self.reachability_label(&provider_id);
             egui::Frame::none()
+                .fill(if selected {
+                    egui::Color32::from_rgb(31, 61, 65)
+                } else {
+                    egui::Color32::from_rgb(27, 30, 35)
+                })
                 .inner_margin(egui::Margin::symmetric(8.0, 7.0))
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
@@ -251,7 +288,12 @@ impl GuiApp {
 
     pub(crate) fn draw_provider_details(&self, ui: &mut egui::Ui) {
         let language = self.language;
-        ui.heading(tr(language, "Provider details", "服务商详情"));
+        ui.horizontal(|ui| {
+            ui.heading(tr(language, "Provider details", "服务商详情"));
+            if let Some(provider_id) = &self.selected_provider {
+                ui.label(egui::RichText::new(provider_id).monospace().weak());
+            }
+        });
         let Some(manifest) = self.manifest.as_ref() else {
             ui.label(tr(language, "No manifest loaded", "尚未加载配置"));
             return;
