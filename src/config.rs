@@ -1,21 +1,54 @@
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 const KNOWN_TARGETS: [&str; 3] = ["opencode", "dsh", "codex"];
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Serialize)]
 pub struct Model {
     pub id: String,
     pub name: String,
+}
+
+impl<'de> Deserialize<'de> for Model {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum ModelInput {
+            Id(String),
+            Object {
+                id: String,
+                #[serde(default)]
+                name: Option<String>,
+            },
+        }
+
+        match ModelInput::deserialize(deserializer)? {
+            ModelInput::Id(id) => Ok(Self {
+                name: id.clone(),
+                id,
+            }),
+            ModelInput::Object { id, name } => Ok(Self {
+                name: name.unwrap_or_else(|| id.clone()),
+                id,
+            }),
+        }
+    }
 }
 
 #[derive(Debug, Deserialize, Serialize)]
 pub struct Provider {
     pub key: String,
     pub targets: Vec<String>,
-    pub api: ApiKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preset: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub api: Option<ApiKind>,
     #[serde(rename = "baseURL")]
-    pub base_url: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_url: Option<String>,
     #[serde(rename = "baseURLByTarget")]
     #[serde(default)]
     pub base_url_by_target: HashMap<String, String>,
@@ -107,15 +140,49 @@ impl Manifest {
                 errors.push(format!("provider '{}' must have at least one target", id));
             }
 
+            if let Some(preset) = &provider.preset {
+                if preset != "dsh" {
+                    errors.push(format!(
+                        "provider '{}' has unknown preset '{}', expected 'dsh'",
+                        id, preset
+                    ));
+                }
+                if provider.api.is_some() || provider.base_url.is_some() {
+                    errors.push(format!(
+                        "provider '{}' preset must not set api or baseURL",
+                        id
+                    ));
+                }
+                if provider.targets.iter().any(|target| target != "dsh") {
+                    errors.push(format!("provider '{}' preset providers are dsh-only", id));
+                }
+                if !provider.base_url_by_target.is_empty() {
+                    errors.push(format!(
+                        "provider '{}' preset must not set baseURLByTarget",
+                        id
+                    ));
+                }
+            } else {
+                if provider.api.is_none() {
+                    errors.push(format!("provider '{}' api is required", id));
+                }
+                if provider.base_url.is_none() {
+                    errors.push(format!("provider '{}' baseURL is required", id));
+                }
+            }
+
             for target in &provider.targets {
                 if !is_known_target(target) {
                     errors.push(format!("provider '{}' has unknown target '{}'", id, target));
                 }
-                if target == "codex" && !matches!(provider.api, ApiKind::OpenaiResponses) {
+                if target == "codex" && !matches!(provider.api, Some(ApiKind::OpenaiResponses)) {
                     errors.push(format!(
                         "provider '{}' codex does not support {}; use openai-responses",
                         id,
-                        provider.api.as_str()
+                        provider
+                            .api
+                            .map(ApiKind::as_str)
+                            .unwrap_or("preset or missing api")
                     ));
                 }
             }
@@ -130,7 +197,11 @@ impl Manifest {
                 ));
             }
 
-            if provider.base_url.trim().is_empty() {
+            if provider
+                .base_url
+                .as_deref()
+                .is_some_and(|base_url| base_url.trim().is_empty())
+            {
                 errors.push(format!("provider '{}' baseURL must not be empty", id));
             }
 
@@ -267,8 +338,9 @@ providers:
         let provider = Provider {
             key: String::from("file:TEST_API_KEY"),
             targets: vec!["test".to_string()],
-            api: ApiKind::OpenaiCompletions,
-            base_url: String::from("https://api.openai.com/v1"),
+            preset: None,
+            api: Some(ApiKind::OpenaiCompletions),
+            base_url: Some(String::from("https://api.openai.com/v1")),
             base_url_by_target: HashMap::new(),
             models: vec![],
         };
@@ -377,8 +449,9 @@ providers:
         let provider = Provider {
             key: String::from("file:TEST_API_KEY"),
             targets: vec!["test".to_string()],
-            api: ApiKind::OpenaiCompletions,
-            base_url: "https://api.example.com/v1".to_string(),
+            preset: None,
+            api: Some(ApiKind::OpenaiCompletions),
+            base_url: Some("https://api.example.com/v1".to_string()),
             base_url_by_target: HashMap::new(),
             models: vec![],
         };
@@ -423,7 +496,7 @@ providers:
         );
         assert_eq!(
             manifest2.providers.get("test-provider").unwrap().base_url,
-            "https://api.example.com/v1"
+            Some("https://api.example.com/v1".to_string())
         );
         assert_eq!(
             manifest2
@@ -512,7 +585,7 @@ providers:
             .providers
             .get_mut("test-provider")
             .unwrap()
-            .base_url = "  ".to_string();
+            .base_url = Some("  ".to_string());
 
         let errors = manifest.validate().unwrap_err();
 

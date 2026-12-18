@@ -581,6 +581,17 @@ fn detect_target_without_name_prints_usage() {
 }
 
 #[test]
+fn doctor_reports_local_configuration_locations_without_secret_values() {
+    let output = run_cli(&["doctor"]);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+
+    assert!(output.status.success());
+    assert!(stdout.contains("doctor: read-only local configuration discovery"));
+    assert!(stdout.contains("keys directory:"));
+    assert!(stdout.contains("secret values are never displayed"));
+}
+
+#[test]
 fn long_help_succeeds() {
     let output = run_cli(&["--help"]);
     let stdout = String::from_utf8_lossy(&output.stdout);

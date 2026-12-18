@@ -4,7 +4,7 @@
 
 这个项目主要用于学习 Rust，同时验证一个真实配置工具从 JavaScript 原型迁移到 Rust 的完整过程。项目会逐步实现配置读取、校验、差异计划、备份写入、回滚、密钥管理和 provider 探测等能力。
 
-当前项目已完成 manifest 数据模型、YAML 读取与校验，并提供 CLI。当前 CLI 支持 `validate`、`list`、`show`、`detect`、`plan`、带明确确认的 `apply` / `restore`、离线 `secrets check` 和 HTTP endpoint `probe`。OpenCode、dsh 与 Codex 配置适配、安全写入及恢复核心已完成。
+当前项目已完成 manifest 数据模型、YAML 读取与校验，并提供 CLI。当前 CLI 支持 `validate`、`list`、`show`、`detect`、只读本地配置发现 `doctor`、`plan`、带明确确认的 `apply` / `restore`、离线 `secrets check` 和 HTTP endpoint `probe`。OpenCode、dsh 与 Codex 配置适配、安全写入及恢复核心已完成。
 
 ## CLI 使用
 
@@ -57,6 +57,12 @@ cargo run -- detect tests/fixtures/minimal.yaml
 
 ```powershell
 cargo run -- detect --target opencode
+```
+
+发现本机已有的 manifest、OpenCode、dsh、Codex 配置和密钥目录。此命令只读取路径和必要的结构标记，不输出密钥值，也不修改文件：
+
+```powershell
+cargo run -- doctor
 ```
 
 计算 manifest 与 OpenCode 配置之间的差异：
@@ -138,7 +144,8 @@ manifest 只描述需要托管的 provider、模型、API 类型、endpoint、ta
 
 ### 离线功能
 
-- `detect`：检查目标工具、配置文件、密钥引用和运行环境。
+- `detect`：检查指定目标或路径是否存在。
+- `doctor`：只读发现本地 manifest、OpenCode、dsh、Codex 配置和密钥目录，并输出已存在的文件路径。
 - `validate`：校验 manifest 的字段、引用关系和 target 能力。
 - `plan`：只读计算当前配置与 manifest 之间的差异。
 - `adopt`：从现有目标工具配置生成 manifest 草稿。
@@ -266,7 +273,7 @@ crates/
 cargo run --features gui -- gui <manifest-path>
 ```
 
-当前原型提供中英界面切换、provider 列表与详情、provider 新增/编辑、密钥引用来源下拉选择与状态，以及 OpenCode、dsh、Codex 的只读 plan 预览。provider 管理页会在后台自动检查各 target 的 endpoint 可达性，并可手动刷新。模型可继续手动添加，也可按编辑器中第一个已选 target 请求 `/models` 列表，再勾选要加入草稿的项目。此请求只在用户点击“获取模型列表”后执行。编辑内容先保存在内存中；写入 manifest 需要指定输出路径并勾选确认。密钥状态只显示来源是否可用，不读取或显示密钥内容。GUI 尚未接入目标配置的 apply/restore 和自定义 target。
+当前原型提供中英界面切换、provider 列表与详情、provider 新增/编辑、密钥引用来源下拉选择与状态，以及 OpenCode、dsh、Codex 的只读 plan 预览。启动后会自动发现本地配置路径；“本地配置文件”区域可以刷新路径并选择目标文件用于只读计划预览，顶部可以直接输入并重新加载 manifest。provider 管理页会在后台自动检查各 target 的 endpoint 可达性，并可手动刷新。模型可继续手动添加，也可按编辑器中第一个已选 target 请求 `/models` 列表，再勾选要加入草稿的项目。此请求只在用户点击“获取模型列表”后执行。编辑内容先保存在内存中；写入 manifest 需要指定输出路径并勾选确认。密钥状态只显示来源是否可用，不读取或显示密钥内容。GUI 尚未接入目标配置的 apply/restore 和自定义 target。
 
 ## 自定义 target
 

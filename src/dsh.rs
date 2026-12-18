@@ -81,20 +81,29 @@ pub fn desired_provider(provider: &Provider, existing: Option<&Value>) -> Result
         Value::String("apiKeyEnv".to_string()),
         Value::String(key.to_string()),
     );
-    desired.insert(
-        Value::String("api".to_string()),
-        serde_yaml::to_value(&provider.api).map_err(|error| error.to_string())?,
-    );
-    desired.insert(
-        Value::String("baseURL".to_string()),
-        Value::String(
-            provider
-                .base_url_by_target
-                .get(TARGET)
-                .unwrap_or(&provider.base_url)
-                .clone(),
-        ),
-    );
+    if provider.preset.is_none() {
+        let api = provider
+            .api
+            .ok_or_else(|| "provider is missing api".to_string())?;
+        let base_url = provider
+            .base_url
+            .as_ref()
+            .ok_or_else(|| "provider is missing baseURL".to_string())?;
+        desired.insert(
+            Value::String("api".to_string()),
+            serde_yaml::to_value(api).map_err(|error| error.to_string())?,
+        );
+        desired.insert(
+            Value::String("baseURL".to_string()),
+            Value::String(
+                provider
+                    .base_url_by_target
+                    .get(TARGET)
+                    .unwrap_or(base_url)
+                    .clone(),
+            ),
+        );
+    }
     desired.insert(
         Value::String("models".to_string()),
         serde_yaml::to_value(&provider.models).map_err(|error| error.to_string())?,

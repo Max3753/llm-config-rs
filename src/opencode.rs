@@ -209,7 +209,10 @@ fn convert_key(key: &str) -> Result<String, String> {
 pub fn desired_provider(provider: &Provider) -> Result<serde_json::Value, String> {
     // 把 manifest 中的一个 Provider 转成 OpenCode 的 provider JSON
     // 返回一个 serde_json::Value
-    let npm = match provider.api {
+    let api = provider.api.ok_or_else(|| {
+        "provider has no API because it uses a target-specific preset".to_string()
+    })?;
+    let npm = match api {
         ApiKind::OpenaiCompletions => "@ai-sdk/openai-compatible",
         ApiKind::AnthropicMessages => "@ai-sdk/anthropic",
         ApiKind::OpenaiResponses => {
@@ -220,9 +223,13 @@ pub fn desired_provider(provider: &Provider) -> Result<serde_json::Value, String
     let api_key = convert_key(&provider.key)?;
 
     let base_url = provider
+        .base_url
+        .as_ref()
+        .ok_or_else(|| "provider is missing baseURL".to_string())?;
+    let base_url = provider
         .base_url_by_target
         .get("opencode")
-        .unwrap_or(&provider.base_url);
+        .unwrap_or(base_url);
 
     let mut models = serde_json::Map::new();
 
@@ -716,7 +723,7 @@ models:
     #[test]
     fn desired_provider_maps_anthropic_api() {
         let mut provider = test_provider();
-        provider.api = ApiKind::AnthropicMessages;
+        provider.api = Some(ApiKind::AnthropicMessages);
 
         let result = desired_provider(&provider).expect("provider conversion should succeed");
 
@@ -742,7 +749,7 @@ models:
     #[test]
     fn desired_provider_rejects_unsupported_api() {
         let mut provider = test_provider();
-        provider.api = ApiKind::OpenaiResponses;
+        provider.api = Some(ApiKind::OpenaiResponses);
 
         let error = desired_provider(&provider).expect_err("unsupported API should fail");
 

@@ -121,10 +121,26 @@ pub fn probe_manifest<C: ProbeClient>(
         };
 
         for probe_target in targets {
+            if provider.preset.is_some() {
+                results.push(EndpointResult {
+                    provider_id: provider_id.clone(),
+                    target: probe_target.map(str::to_string),
+                    key_name: key_reference(provider),
+                    key_source: None,
+                    status: ProbeStatus::Unsupported,
+                    reachable: None,
+                    key_accepted: None,
+                    http_status: None,
+                    detail: "preset provider has no endpoint for read-only probe".to_string(),
+                    stream_complete: None,
+                });
+                continue;
+            }
             let base_url = provider
                 .base_url_by_target
                 .get(probe_target.unwrap_or_default())
-                .unwrap_or(&provider.base_url);
+                .or(provider.base_url.as_ref())
+                .expect("validated non-preset provider must have baseURL");
             let url = models_url_for(provider, base_url);
             let (key_name, key) = match key_reference(provider) {
                 Some(name) => {
@@ -150,7 +166,10 @@ pub fn probe_manifest<C: ProbeClient>(
                 continue;
             };
 
-            let headers = auth_headers(&provider.api, &key.value);
+            let api = provider
+                .api
+                .expect("validated non-preset provider must have api");
+            let headers = auth_headers(&api, &key.value);
             let header_refs = headers
                 .iter()
                 .map(|(name, value)| (*name, value.as_str()))
@@ -199,11 +218,15 @@ pub fn fetch_provider_models<C: ProbeClient>(
 ) -> Result<Vec<crate::config::Model>, String> {
     let base_url = target
         .and_then(|target| provider.base_url_by_target.get(target))
-        .unwrap_or(&provider.base_url);
+        .or(provider.base_url.as_ref())
+        .ok_or_else(|| "preset provider has no model endpoint".to_string())?;
+    let api = provider
+        .api
+        .ok_or_else(|| "preset provider has no API kind".to_string())?;
     let name = key_reference(provider).ok_or_else(|| "invalid key reference".to_string())?;
     let key =
         resolve_key(&name, &sources).ok_or_else(|| "key source is missing or empty".to_string())?;
-    let headers = auth_headers(&provider.api, &key.value);
+    let headers = auth_headers(&api, &key.value);
     let header_refs = headers
         .iter()
         .map(|(name, value)| (*name, value.as_str()))
@@ -607,6 +630,9 @@ pub fn probe_manifest_deep<C: ProbeClient>(
         for probe_target in targets {
             let result = &mut results[result_index];
             result_index += 1;
+            if provider.preset.is_some() {
+                continue;
+            }
             let Some(key_name) = key_reference(provider) else {
                 continue;
             };
@@ -616,11 +642,15 @@ pub fn probe_manifest_deep<C: ProbeClient>(
             let base_url = provider
                 .base_url_by_target
                 .get(probe_target.unwrap_or_default())
-                .unwrap_or(&provider.base_url);
+                .or(provider.base_url.as_ref())
+                .expect("validated non-preset provider must have baseURL");
             let Some(request) = stream_request(provider, base_url) else {
                 continue;
             };
-            let headers = auth_headers(&provider.api, &key.value);
+            let api = provider
+                .api
+                .expect("validated non-preset provider must have api");
+            let headers = auth_headers(&api, &key.value);
             let header_refs = headers
                 .iter()
                 .map(|(name, value)| (*name, value.as_str()))
@@ -676,9 +706,10 @@ enum StreamVerdict {
 }
 
 fn stream_request(provider: &crate::config::Provider, base_url: &str) -> Option<StreamRequest> {
+    let api = provider.api?;
     let (base_url, query) = base_url.split_once('?').unwrap_or((base_url, ""));
     let mut base = base_url.trim_end_matches('/').to_string();
-    if matches!(provider.api, ApiKind::AnthropicMessages)
+    if matches!(api, ApiKind::AnthropicMessages)
         && !base.rsplit('/').next().is_some_and(|part| {
             part.strip_prefix('v').is_some_and(|version| {
                 !version.is_empty() && version.chars().all(|character| character.is_ascii_digit())
@@ -688,7 +719,7 @@ fn stream_request(provider: &crate::config::Provider, base_url: &str) -> Option<
         base.push_str("/v1");
     }
     let model = provider.models.first()?.id.clone();
-    let (path, marker, body) = match provider.api {
+    let (path, marker, body) = match api {
         ApiKind::AnthropicMessages => (
             "/messages",
             "message_stop",
@@ -1202,7 +1233,7 @@ fn auth_headers(api: &ApiKind, value: &str) -> Vec<(&'static str, String)> {
 fn models_url_for(provider: &crate::config::Provider, base_url: &str) -> String {
     let (base_url, query) = base_url.split_once('?').unwrap_or((base_url, ""));
     let mut base = base_url.trim_end_matches('/').to_string();
-    if matches!(provider.api, ApiKind::AnthropicMessages)
+    if matches!(provider.api, Some(ApiKind::AnthropicMessages))
         && !base.rsplit('/').next().is_some_and(|part| {
             part.strip_prefix('v').is_some_and(|version| {
                 !version.is_empty() && version.chars().all(|c| c.is_ascii_digit())
@@ -1676,7 +1707,7 @@ providers:
             .providers
             .get_mut("sample")
             .expect("provider should exist")
-            .api = ApiKind::AnthropicMessages;
+            .api = Some(ApiKind::AnthropicMessages);
         let urls = Arc::new(Mutex::new(Vec::new()));
         let headers = Arc::new(Mutex::new(Vec::new()));
         let client = FakeClient {
@@ -1816,7 +1847,7 @@ providers:
             .providers
             .get_mut("sample")
             .expect("provider should exist")
-            .api = ApiKind::AnthropicMessages;
+            .api = Some(ApiKind::AnthropicMessages);
         let environment = BTreeMap::from([(
             "PLACEHOLDER_API_KEY".to_string(),
             "PLACEHOLDER_SECRET_VALUE".to_string(),
@@ -1861,7 +1892,7 @@ providers:
             .providers
             .get_mut("sample")
             .expect("provider should exist")
-            .api = ApiKind::OpenaiResponses;
+            .api = Some(ApiKind::OpenaiResponses);
         let environment = BTreeMap::from([(
             "PLACEHOLDER_API_KEY".to_string(),
             "PLACEHOLDER_SECRET_VALUE".to_string(),

@@ -30,6 +30,7 @@ enum Command {
     DetectTarget {
         target: String,
     },
+    Doctor,
     Help,
     Plan {
         target: String,
@@ -64,7 +65,7 @@ enum Command {
 }
 
 fn usage() -> &'static str {
-    "usage:\n  llm-config-rs validate <manifest-path>\n  llm-config-rs list <manifest-path>\n  llm-config-rs show <manifest-path> <provider-id>\n  llm-config-rs detect <config-path>\n  llm-config-rs detect --target <target>\n  llm-config-rs plan <manifest-path> <opencode-config-path>\n  llm-config-rs plan --target dsh <manifest-path> <dsh-config-path>\n  llm-config-rs plan --target codex <manifest-path> <codex-config-path>\n  llm-config-rs plan --target <custom> --adapter <program> <manifest-path> <config-path>\n  llm-config-rs apply --yes <manifest-path> <opencode-config-path> <backup-path> <prepared-path>\n  llm-config-rs apply --yes --target dsh <manifest-path> <dsh-config-path> <backup-path> <prepared-path>\n  llm-config-rs apply --yes --target codex <manifest-path> <codex-config-path> <backup-path> <prepared-path>\n  llm-config-rs apply --yes --target <custom> --adapter <program> <manifest-path> <config-path> <backup-path> <prepared-path>\n  llm-config-rs restore --yes <backup-path> <opencode-config-path>\n  llm-config-rs restore --yes --target dsh <backup-path> <dsh-config-path>\n  llm-config-rs restore --yes --target codex <backup-path> <codex-config-path>\n  llm-config-rs secrets check <manifest-path>\n  llm-config-rs probe [--deep] <manifest-path>\n  llm-config-rs probe [--deep] --target <target> <manifest-path>\n  llm-config-rs gui <manifest-path>"
+    "usage:\n  llm-config-rs validate <manifest-path>\n  llm-config-rs list <manifest-path>\n  llm-config-rs show <manifest-path> <provider-id>\n  llm-config-rs detect <config-path>\n  llm-config-rs detect --target <target>\n  llm-config-rs doctor\n  llm-config-rs plan <manifest-path> <opencode-config-path>\n  llm-config-rs plan --target dsh <manifest-path> <dsh-config-path>\n  llm-config-rs plan --target codex <manifest-path> <codex-config-path>\n  llm-config-rs plan --target <custom> --adapter <program> <manifest-path> <config-path>\n  llm-config-rs apply --yes <manifest-path> <opencode-config-path> <backup-path> <prepared-path>\n  llm-config-rs apply --yes --target dsh <manifest-path> <dsh-config-path> <backup-path> <prepared-path>\n  llm-config-rs apply --yes --target codex <manifest-path> <codex-config-path> <backup-path> <prepared-path>\n  llm-config-rs apply --yes --target <custom> --adapter <program> <manifest-path> <config-path> <backup-path> <prepared-path>\n  llm-config-rs restore --yes <backup-path> <opencode-config-path>\n  llm-config-rs restore --yes --target dsh <backup-path> <dsh-config-path>\n  llm-config-rs restore --yes --target codex <backup-path> <codex-config-path>\n  llm-config-rs secrets check <manifest-path>\n  llm-config-rs probe [--deep] <manifest-path>\n  llm-config-rs probe [--deep] --target <target> <manifest-path>\n  llm-config-rs gui <manifest-path>"
 }
 
 fn parse_args(args: &[String]) -> Result<Command, String> {
@@ -103,6 +104,8 @@ fn parse_args(args: &[String]) -> Result<Command, String> {
             path: args[2].clone(),
         }),
         "detect" => Err(usage().to_string()),
+        "doctor" if args.len() == 2 => Ok(Command::Doctor),
+        "doctor" => Err(usage().to_string()),
         "plan" => {
             if args.len() == 4 {
                 return Ok(Command::Plan {
@@ -283,7 +286,18 @@ fn run_validate(manifest: &Manifest) -> Result<(), String> {
 fn run_show_provider(provider: &Provider) {
     println!("  key: {}", provider.key);
     println!("  targets: {}", provider.targets.join(", "));
-    println!("  baseURL: {}", provider.base_url);
+    println!(
+        "  api: {}",
+        provider
+            .api
+            .map(|api| api.as_str())
+            .or(provider.preset.as_deref())
+            .unwrap_or("not specified")
+    );
+    println!(
+        "  baseURL: {}",
+        provider.base_url.as_deref().unwrap_or("provided by preset")
+    );
     println!("  models: {}", provider.models.len());
 
     for model in &provider.models {
@@ -667,6 +681,43 @@ fn run_detect_target(target: &str) -> Result<(), String> {
     }
 }
 
+fn run_doctor() {
+    let report = llm_config_rs::doctor::discover();
+    println!("doctor: read-only local configuration discovery");
+    print_doctor_paths("manifest", &report.manifest_paths);
+    print_doctor_paths("opencode", &report.opencode_paths);
+    print_doctor_paths("dsh", &report.dsh_paths);
+    print_doctor_paths("codex", &report.codex_paths);
+    println!(
+        "keys directory: {}",
+        report
+            .keys_dir
+            .as_deref()
+            .map(|path| path.display().to_string())
+            .unwrap_or_else(|| "not found".to_string())
+    );
+    println!(
+        "DSH_HOME: {}",
+        report
+            .dsh_home
+            .as_deref()
+            .map(|path| path.display().to_string())
+            .unwrap_or_else(|| "not set".to_string())
+    );
+    println!("secret values are never displayed");
+}
+
+fn print_doctor_paths(label: &str, paths: &[PathBuf]) {
+    if paths.is_empty() {
+        println!("{label}: not found");
+        return;
+    }
+    println!("{label}:");
+    for path in paths {
+        println!("- {}", path.display());
+    }
+}
+
 fn custom_adapter(
     target: &str,
     adapter_path: Option<&str>,
@@ -738,6 +789,10 @@ fn run_command(command: Command) -> Result<(), String> {
             Ok(())
         }
         Command::DetectTarget { target } => run_detect_target(&target),
+        Command::Doctor => {
+            run_doctor();
+            Ok(())
+        }
         Command::Plan {
             target,
             adapter_path,

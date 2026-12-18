@@ -1,6 +1,7 @@
 pub mod codex;
 pub mod config;
 pub mod custom;
+pub mod doctor;
 pub mod dsh;
 #[cfg(feature = "gui")]
 pub mod gui;

@@ -108,10 +108,13 @@ pub fn desired_provider(
             RESERVED_IDS.join(", ")
         ));
     }
-    if !matches!(provider.api, ApiKind::OpenaiResponses) {
+    let api = provider
+        .api
+        .ok_or_else(|| "codex provider is missing api".to_string())?;
+    if !matches!(api, ApiKind::OpenaiResponses) {
         return Err(format!(
             "codex does not support {}; use openai-responses",
-            provider.api.as_str()
+            api.as_str()
         ));
     }
 
@@ -133,13 +136,17 @@ pub fn desired_provider(
             .cloned()
             .unwrap_or_else(|| Value::String(id.to_string())),
     );
+    let base_url = provider
+        .base_url
+        .as_ref()
+        .ok_or_else(|| "codex provider is missing baseURL".to_string())?;
     desired.insert(
         "base_url".to_string(),
         Value::String(
             provider
                 .base_url_by_target
                 .get(TARGET)
-                .unwrap_or(&provider.base_url)
+                .unwrap_or(base_url)
                 .clone(),
         ),
     );
