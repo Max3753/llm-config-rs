@@ -119,9 +119,9 @@ pub fn desired_provider(
     }
 
     let key = provider
-        .key
+        .key_for_target("codex")
         .strip_prefix("env:")
-        .or_else(|| provider.key.strip_prefix("file:"))
+        .or_else(|| provider.key_for_target("codex").strip_prefix("file:"))
         .ok_or_else(|| "key must use env:NAME or file:NAME".to_string())?;
     if key.trim().is_empty() {
         return Err("key reference name must not be empty".to_string());
@@ -137,19 +137,9 @@ pub fn desired_provider(
             .unwrap_or_else(|| Value::String(id.to_string())),
     );
     let base_url = provider
-        .base_url
-        .as_ref()
+        .base_url_for_target("codex")
         .ok_or_else(|| "codex provider is missing baseURL".to_string())?;
-    desired.insert(
-        "base_url".to_string(),
-        Value::String(
-            provider
-                .base_url_by_target
-                .get(TARGET)
-                .unwrap_or(base_url)
-                .clone(),
-        ),
-    );
+    desired.insert("base_url".to_string(), Value::String(base_url.to_string()));
     desired.insert("env_key".to_string(), Value::String(key.to_string()));
     desired.insert("wire_api".to_string(), Value::String(WIRE_API.to_string()));
 
@@ -342,7 +332,7 @@ pub fn apply_manifest(
     crate::opencode::ensure_target_writable(source_path)?;
     crate::opencode::ensure_distinct_apply_paths(source_path, backup_path, prepared_path)?;
     let original = std::fs::read(source_path).map_err(|error| error.to_string())?;
-    crate::opencode::backup_config(source_path, backup_path)?;
+    crate::opencode::backup_config_latest(source_path, backup_path)?;
     let rendered = render(&state, &managed)?;
     crate::opencode::write_bytes_new(prepared_path, rendered.raw.as_bytes())?;
     crate::opencode::ensure_source_unchanged(source_path, &original)?;

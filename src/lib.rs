@@ -5,6 +5,7 @@ pub mod doctor;
 pub mod dsh;
 #[cfg(feature = "gui")]
 pub mod gui;
+pub mod importer;
 pub mod opencode;
 pub mod plan;
 pub mod probe;

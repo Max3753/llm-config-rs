@@ -27,7 +27,9 @@ pub fn build_plan(
 
         let kind = match current.get(id) {
             None => ChangeKind::Add,
-            Some(existing) if existing == &desired => ChangeKind::Unchanged,
+            Some(existing) if crate::opencode::provider_matches_desired(existing, &desired) => {
+                ChangeKind::Unchanged
+            }
             Some(_) => ChangeKind::Update,
         };
 

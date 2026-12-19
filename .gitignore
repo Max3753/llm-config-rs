@@ -8,3 +8,5 @@ secrets.env
 *.secret
 *.key
 *.pem
+/.birdview/
+/tmp/

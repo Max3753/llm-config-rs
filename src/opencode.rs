@@ -220,16 +220,11 @@ pub fn desired_provider(provider: &Provider) -> Result<serde_json::Value, String
         }
     };
 
-    let api_key = convert_key(&provider.key)?;
+    let api_key = convert_key(provider.key_for_target("opencode"))?;
 
     let base_url = provider
-        .base_url
-        .as_ref()
+        .base_url_for_target("opencode")
         .ok_or_else(|| "provider is missing baseURL".to_string())?;
-    let base_url = provider
-        .base_url_by_target
-        .get("opencode")
-        .unwrap_or(base_url);
 
     let mut models = serde_json::Map::new();
 
@@ -274,7 +269,75 @@ pub fn render_manifest(
     manifest: &crate::config::Manifest,
 ) -> Result<serde_json::Value, String> {
     let updates = desired_providers(manifest)?;
-    render_config(config, &updates)
+    let mut rendered = config.clone();
+    let providers = rendered
+        .get_mut("provider")
+        .and_then(serde_json::Value::as_object_mut)
+        .ok_or_else(|| "OpenCode config must contain a provider object".to_string())?;
+    for (id, desired) in updates {
+        let merged = providers
+            .get(&id)
+            .map(|existing| merge_managed_provider(existing, &desired))
+            .unwrap_or(desired);
+        providers.insert(id, merged);
+    }
+    Ok(rendered)
+}
+
+pub fn provider_matches_desired(actual: &serde_json::Value, desired: &serde_json::Value) -> bool {
+    let Some(actual) = actual.as_object() else {
+        return false;
+    };
+    let Some(desired) = desired.as_object() else {
+        return false;
+    };
+    if actual.get("npm") != desired.get("npm") || actual.get("models") != desired.get("models") {
+        return false;
+    }
+    let Some(actual_options) = actual.get("options").and_then(serde_json::Value::as_object) else {
+        return false;
+    };
+    let Some(desired_options) = desired
+        .get("options")
+        .and_then(serde_json::Value::as_object)
+    else {
+        return false;
+    };
+    actual_options.get("baseURL") == desired_options.get("baseURL")
+        && actual_options.get("apiKey") == desired_options.get("apiKey")
+}
+
+fn merge_managed_provider(
+    existing: &serde_json::Value,
+    desired: &serde_json::Value,
+) -> serde_json::Value {
+    let Some(desired_object) = desired.as_object() else {
+        return desired.clone();
+    };
+    let mut merged = existing.as_object().cloned().unwrap_or_default();
+    if let Some(npm) = desired_object.get("npm") {
+        merged.insert("npm".to_string(), npm.clone());
+    }
+    if let Some(models) = desired_object.get("models") {
+        merged.insert("models".to_string(), models.clone());
+    }
+    if let Some(desired_options) = desired_object
+        .get("options")
+        .and_then(serde_json::Value::as_object)
+    {
+        let mut options = merged
+            .get("options")
+            .and_then(serde_json::Value::as_object)
+            .cloned()
+            .unwrap_or_default();
+        for key in ["baseURL", "apiKey"] {
+            if let Some(value) = desired_options.get(key) {
+                options.insert(key.to_string(), value.clone());
+            }
+        }
+        merged.insert("options".to_string(), serde_json::Value::Object(options));
+    }
+    serde_json::Value::Object(merged)
 }
 
 pub fn render_manifest_to_path(
@@ -319,6 +382,78 @@ pub fn backup_config(
             Err(error.to_string())
         }
     }
+}
+
+/// Save the current target configuration as the single managed rollback copy.
+/// The existing rollback copy is replaced atomically so repeated applies do not
+/// create an unbounded collection of backup files.
+pub fn backup_config_latest(
+    source_path: &std::path::Path,
+    backup_path: &std::path::Path,
+) -> Result<(), String> {
+    let contents = std::fs::read(source_path).map_err(|error| error.to_string())?;
+    let temporary_path = unique_sibling_path(backup_path, "backup")?;
+    let write_result = (|| {
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temporary_path)
+            .map_err(|error| error.to_string())?;
+        use std::io::Write;
+        file.write_all(&contents)
+            .map_err(|error| error.to_string())?;
+        file.sync_all().map_err(|error| error.to_string())
+    })();
+    if let Err(error) = write_result {
+        let _ = std::fs::remove_file(&temporary_path);
+        return Err(error);
+    }
+
+    let replace_result = if backup_path.exists() {
+        replace_file_atomically(backup_path, &contents)
+    } else {
+        std::fs::rename(&temporary_path, backup_path).map_err(|error| error.to_string())
+    };
+    let _ = std::fs::remove_file(&temporary_path);
+    replace_result
+}
+
+pub fn managed_backup_path(source_path: &std::path::Path) -> std::path::PathBuf {
+    std::path::PathBuf::from(format!(
+        "{}.llm-config-rs.bak",
+        source_path.to_string_lossy()
+    ))
+}
+
+pub fn prepared_path_for_apply(
+    source_path: &std::path::Path,
+) -> Result<std::path::PathBuf, String> {
+    unique_sibling_path(source_path, "prepared")
+}
+
+fn unique_sibling_path(path: &std::path::Path, role: &str) -> Result<std::path::PathBuf, String> {
+    let parent = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or(std::path::Path::new("."));
+    let name = path
+        .file_name()
+        .ok_or_else(|| "apply path must refer to a file".to_string())?
+        .to_string_lossy();
+    let timestamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|error| error.to_string())?
+        .as_nanos();
+    for attempt in 0..100 {
+        let candidate = parent.join(format!(
+            ".{name}.llm-config-rs-{role}-{}-{timestamp}-{attempt}.tmp",
+            std::process::id()
+        ));
+        if !candidate.exists() {
+            return Ok(candidate);
+        }
+    }
+    Err(format!("could not allocate a temporary {role} path"))
 }
 
 pub fn write_bytes_new(path: &std::path::Path, contents: &[u8]) -> Result<(), String> {
@@ -427,7 +562,7 @@ pub fn prepare_manifest_apply(
         return Err("prepared path already exists".to_string());
     }
 
-    backup_config(source_path, backup_path)?;
+    backup_config_latest(source_path, backup_path)?;
     let source = read_config(source_path)?;
     let rendered = render_manifest(&source, manifest)?;
     write_config_new(output_path, &rendered)
@@ -515,9 +650,11 @@ fn manifest_requires_apply(
     let current = read_providers(source_path)?;
     let desired = desired_providers(manifest)?;
 
-    Ok(desired
-        .iter()
-        .any(|(id, expected)| current.get(id) != Some(expected)))
+    Ok(desired.iter().any(|(id, expected)| {
+        current
+            .get(id)
+            .is_none_or(|actual| !provider_matches_desired(actual, expected))
+    }))
 }
 
 pub fn ensure_target_writable(path: &std::path::Path) -> Result<(), String> {
@@ -574,7 +711,7 @@ pub fn verify_applied_config(
             None => {
                 return Err(format!("applied config missing provider '{id}'"));
             }
-            Some(actual) if actual != &expected => {
+            Some(actual) if !provider_matches_desired(actual, &expected) => {
                 return Err(format!(
                     "applied config provider '{id}' does not match desired configuration"
                 ));
@@ -1718,7 +1855,7 @@ providers:
     }
 
     #[test]
-    fn backup_config_refuses_to_overwrite_existing_backup() {
+    fn backup_config_latest_replaces_existing_backup() {
         let temp_dir = std::env::temp_dir();
         let suffix = std::process::id();
 
@@ -1740,14 +1877,13 @@ providers:
         write_config(&source_path, &source).expect("source should be written");
         write_config(&backup_path, &existing_backup).expect("existing backup should be written");
 
-        let error = backup_config(&source_path, &backup_path)
-            .expect_err("existing backup should not be overwritten");
+        backup_config_latest(&source_path, &backup_path)
+            .expect("existing backup should be replaced");
 
-        assert_eq!(error, "backup path already exists");
+        let replaced = read_config(&backup_path).expect("replaced backup should remain readable");
 
-        let preserved = read_config(&backup_path).expect("existing backup should remain readable");
-
-        assert_eq!(preserved, existing_backup);
+        assert_ne!(replaced, existing_backup);
+        assert_eq!(replaced, source);
 
         let _ = std::fs::remove_file(&source_path);
         let _ = std::fs::remove_file(&backup_path);

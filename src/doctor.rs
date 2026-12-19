@@ -7,6 +7,7 @@ pub struct DoctorReport {
     pub opencode_paths: Vec<PathBuf>,
     pub dsh_paths: Vec<PathBuf>,
     pub codex_paths: Vec<PathBuf>,
+    pub detected_targets: Vec<String>,
     pub keys_dir: Option<PathBuf>,
     pub dsh_home: Option<PathBuf>,
 }
@@ -24,16 +25,24 @@ impl DoctorReport {
     pub fn first_target_path(&self, target: &str) -> Option<&Path> {
         self.target_paths(target).first().map(PathBuf::as_path)
     }
+
+    pub fn target_detected(&self, target: &str) -> bool {
+        self.detected_targets.iter().any(|item| item == target)
+    }
 }
 
 pub fn discover() -> DoctorReport {
     let home = user_home();
-    let dsh_home = env::var_os("DSH_HOME").map(PathBuf::from);
+    let dsh_home = env::var_os("DSH_HOME")
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| home.as_ref().map(|path| path.join(".dsh")));
     let mut report = DoctorReport {
         manifest_paths: Vec::new(),
         opencode_paths: Vec::new(),
         dsh_paths: Vec::new(),
         codex_paths: Vec::new(),
+        detected_targets: Vec::new(),
         keys_dir: home
             .as_ref()
             .map(|path| path.join(".llmcfg").join("keys"))
@@ -59,18 +68,40 @@ pub fn discover() -> DoctorReport {
                 .join("manifest.yml"),
         ]);
     }
+    if let Some(local_app_data) = env::var_os("LOCALAPPDATA") {
+        manifest_candidates.extend([
+            PathBuf::from(&local_app_data)
+                .join("llm-config-rs")
+                .join("llm.config.yaml"),
+            PathBuf::from(local_app_data)
+                .join("llm-config-rs")
+                .join("llm.config.yml"),
+        ]);
+    }
     report.manifest_paths = existing_paths(manifest_candidates);
 
     if let Some(home) = &home {
-        report.opencode_paths = existing_paths([
-            home.join(".config").join("opencode").join("opencode.json"),
-            home.join(".config").join("opencode").join("opencode.jsonc"),
-        ]);
-        report.codex_paths = existing_paths([codex_home(home).join("config.toml")]);
+        let opencode_root = home.join(".config").join("opencode");
+        if command_available("opencode") || opencode_root.is_dir() {
+            report.opencode_paths = existing_paths([
+                opencode_root.join("opencode.json"),
+                opencode_root.join("opencode.jsonc"),
+            ]);
+            report.detected_targets.push("opencode".to_string());
+        }
+
+        let codex_root = codex_home(home);
+        if command_available("codex") || codex_root.is_dir() {
+            report.codex_paths = existing_paths([codex_root.join("config.toml")]);
+            report.detected_targets.push("codex".to_string());
+        }
     }
 
     if let Some(dsh_home) = &dsh_home {
-        report.dsh_paths = discover_dsh_paths(dsh_home);
+        if command_available("dsh") || dsh_home.is_dir() {
+            report.dsh_paths = discover_dsh_paths(dsh_home);
+            report.detected_targets.push("dsh".to_string());
+        }
     }
 
     report
@@ -95,8 +126,41 @@ where
     paths.into_iter().filter(|path| path.is_file()).collect()
 }
 
+fn command_available(command: &str) -> bool {
+    let Some(path) = env::var_os("PATH") else {
+        return false;
+    };
+    let extensions = if cfg!(windows) {
+        env::var_os("PATHEXT")
+            .map(|value| {
+                value
+                    .to_string_lossy()
+                    .split(';')
+                    .filter(|item| !item.is_empty())
+                    .map(str::to_string)
+                    .collect::<Vec<_>>()
+            })
+            .filter(|items| !items.is_empty())
+            .unwrap_or_else(|| vec![".EXE".to_string(), ".CMD".to_string(), ".BAT".to_string()])
+    } else {
+        vec![String::new()]
+    };
+    env::split_paths(&path).any(|directory| {
+        extensions.iter().any(|extension| {
+            let candidate = directory.join(format!("{command}{extension}"));
+            candidate.is_file()
+        })
+    })
+}
+
 fn discover_dsh_paths(root: &Path) -> Vec<PathBuf> {
     let mut paths = Vec::new();
+    for name in ["cordis.patch.yml", "cordis.patch.yaml", "settings.yaml"] {
+        let path = root.join(name);
+        if path.is_file() && is_dsh_config(&path) {
+            paths.push(path);
+        }
+    }
     collect_dsh_candidates(&root.join("profiles"), &mut paths, 0);
     paths
 }
@@ -130,10 +194,27 @@ fn collect_dsh_candidates(directory: &Path, paths: &mut Vec<PathBuf>, depth: usi
         let Ok(contents) = std::fs::read_to_string(&path) else {
             continue;
         };
-        if contents.lines().any(|line| line.trim() == "llm-pi-ai:") {
+        if contents.lines().any(is_dsh_entry_line) {
             paths.push(path);
         }
     }
+}
+
+fn is_dsh_config(path: &Path) -> bool {
+    let Ok(metadata) = path.metadata() else {
+        return false;
+    };
+    if metadata.len() > 2 * 1024 * 1024 {
+        return false;
+    }
+    std::fs::read_to_string(path)
+        .map(|contents| contents.lines().any(is_dsh_entry_line))
+        .unwrap_or(false)
+}
+
+fn is_dsh_entry_line(line: &str) -> bool {
+    let trimmed = line.trim();
+    trimmed == "llm-pi-ai:" || trimmed == "- id: llm-pi-ai" || trimmed == "id: llm-pi-ai"
 }
 
 #[cfg(test)]

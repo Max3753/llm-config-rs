@@ -288,6 +288,9 @@ fn run_validate(manifest: &Manifest) -> Result<(), String> {
 
 fn run_show_provider(provider: &Provider) {
     println!("  key: {}", provider.key);
+    for (target, key) in &provider.key_by_target {
+        println!("  key[{target}]: {key}");
+    }
     println!("  targets: {}", provider.targets.join(", "));
     println!(
         "  api: {}",
@@ -301,6 +304,9 @@ fn run_show_provider(provider: &Provider) {
         "  baseURL: {}",
         provider.base_url.as_deref().unwrap_or("provided by preset")
     );
+    for (target, url) in &provider.base_url_by_target {
+        println!("  baseURL[{target}]: {url}");
+    }
     println!("  models: {}", provider.models.len());
 
     for model in &provider.models {
@@ -688,9 +694,16 @@ fn run_doctor() {
     let report = llm_config_rs::doctor::discover();
     println!("doctor: read-only local configuration discovery");
     print_doctor_paths("manifest", &report.manifest_paths);
-    print_doctor_paths("opencode", &report.opencode_paths);
-    print_doctor_paths("dsh", &report.dsh_paths);
-    print_doctor_paths("codex", &report.codex_paths);
+    println!("detected coding agents: {}", {
+        if report.detected_targets.is_empty() {
+            "none".to_string()
+        } else {
+            report.detected_targets.join(", ")
+        }
+    });
+    for target in &report.detected_targets {
+        print_doctor_paths(target, report.target_paths(target));
+    }
     println!(
         "keys directory: {}",
         report

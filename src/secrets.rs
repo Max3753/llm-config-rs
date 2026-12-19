@@ -8,6 +8,8 @@ pub struct SecretStatus {
     pub provider_id: String,
     pub name: String,
     pub channel: String,
+    pub target_references: BTreeMap<String, String>,
+    pub target_ready: BTreeMap<String, bool>,
     pub secrets_file_entry: bool,
     pub secrets_file_filled: bool,
     pub environment_present: bool,
@@ -58,13 +60,8 @@ pub fn check_manifest(
 
     let mut rows = Vec::with_capacity(manifest.providers.len());
     for (id, provider) in &manifest.providers {
-        let (channel, name) = if let Some(name) = provider.key.strip_prefix("env:") {
-            ("env", name)
-        } else if let Some(name) = provider.key.strip_prefix("file:") {
-            ("file", name)
-        } else {
-            return Err(format!("provider '{id}' has an invalid key reference"));
-        };
+        let (channel, name) = parse_reference(provider.key_for_target(""))
+            .ok_or_else(|| format!("provider '{id}' has an invalid key reference"))?;
 
         if !is_valid_name(name) {
             return Err(format!("provider '{id}' has an invalid key reference name"));
@@ -72,28 +69,29 @@ pub fn check_manifest(
 
         let source_filled = secret_names.get(name).copied().unwrap_or(false);
         let environment_present = options.environment_names.contains(name);
-        let opencode_ready = provider
-            .targets
-            .iter()
-            .any(|target| target == "opencode")
-            .then(|| {
-                if channel == "env" {
-                    environment_present
-                } else {
-                    options
-                        .keys_dir
-                        .is_some_and(|directory| directory.join(name).is_file())
-                }
-            });
-        let dsh_ready = provider
-            .targets
-            .iter()
-            .any(|target| target == "dsh")
-            .then(|| {
-                environment_present
-                    || dsh_env_names.contains(name)
-                    || dsh_credential_names.contains(name)
-            });
+        let mut target_references = BTreeMap::new();
+        let mut target_ready = BTreeMap::new();
+        for target in &provider.targets {
+            let reference = provider.key_for_target(target);
+            let (target_channel, target_name) = parse_reference(reference)
+                .ok_or_else(|| format!("provider '{id}' has an invalid key reference"))?;
+            if !is_valid_name(target_name) {
+                return Err(format!("provider '{id}' has an invalid key reference name"));
+            }
+            let ready = if target == "opencode" && target_channel == "env" {
+                options.environment_names.contains(target_name)
+            } else if target == "opencode" && target_channel == "file" {
+                options
+                    .keys_dir
+                    .is_some_and(|directory| directory.join(target_name).is_file())
+            } else {
+                options.environment_names.contains(target_name)
+                    || dsh_env_names.contains(target_name)
+                    || dsh_credential_names.contains(target_name)
+            };
+            target_references.insert(target.clone(), reference.to_string());
+            target_ready.insert(target.clone(), ready);
+        }
 
         if secret_names.contains_key(name) && dsh_credential_names.contains(name) {
             warnings.push(format!(
@@ -101,10 +99,15 @@ pub fn check_manifest(
             ));
         }
 
+        let opencode_ready = target_ready.get("opencode").copied();
+        let dsh_ready = target_ready.get("dsh").copied();
+
         rows.push(SecretStatus {
             provider_id: id.clone(),
             name: name.to_string(),
             channel: channel.to_string(),
+            target_references,
+            target_ready,
             secrets_file_entry: secret_names.contains_key(name),
             secrets_file_filled: source_filled,
             environment_present,
@@ -118,6 +121,13 @@ pub fn check_manifest(
         rows,
         warnings,
     })
+}
+
+fn parse_reference(reference: &str) -> Option<(&str, &str)> {
+    reference
+        .strip_prefix("env:")
+        .map(|name| ("env", name))
+        .or_else(|| reference.strip_prefix("file:").map(|name| ("file", name)))
 }
 
 fn parse_secret_names(contents: &str) -> BTreeMap<String, bool> {

@@ -1006,7 +1006,7 @@ fn restore_dsh_with_confirmation_updates_temporary_config() {
 }
 
 #[test]
-fn apply_with_existing_backup_fails_without_changing_source() {
+fn apply_with_existing_backup_replaces_backup_and_updates_source() {
     let suffix = format!(
         "{}-{}",
         std::process::id(),
@@ -1045,15 +1045,19 @@ fn apply_with_existing_backup_fails_without_changing_source() {
         .expect("prepared path should be valid UTF-8");
 
     let output = run_cli(&["apply", "--yes", manifest, source, backup, prepared]);
-    let stderr = String::from_utf8_lossy(&output.stderr);
+    let stdout = String::from_utf8_lossy(&output.stdout);
 
-    assert!(!output.status.success());
-    assert!(stderr.contains("backup path already exists"));
-    assert_eq!(
-        std::fs::read_to_string(&source_path).expect("source should remain readable"),
+    assert!(output.status.success());
+    assert!(stdout.contains("apply complete"));
+    assert_ne!(
+        std::fs::read_to_string(&source_path).expect("updated source should remain readable"),
         original
     );
-    assert!(!prepared_path.exists());
+    assert_eq!(
+        std::fs::read_to_string(&backup_path).expect("latest backup should be readable"),
+        original
+    );
+    assert!(prepared_path.exists());
 
     let _ = std::fs::remove_file(&source_path);
     let _ = std::fs::remove_file(&backup_path);

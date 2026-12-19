@@ -125,7 +125,7 @@ pub fn probe_manifest<C: ProbeClient>(
                 results.push(EndpointResult {
                     provider_id: provider_id.clone(),
                     target: probe_target.map(str::to_string),
-                    key_name: key_reference(provider),
+                    key_name: key_reference(provider, probe_target.unwrap_or_default()),
                     key_source: None,
                     status: ProbeStatus::Unsupported,
                     reachable: None,
@@ -137,18 +137,13 @@ pub fn probe_manifest<C: ProbeClient>(
                 continue;
             }
             let base_url = provider
-                .base_url_by_target
-                .get(probe_target.unwrap_or_default())
-                .or(provider.base_url.as_ref())
+                .base_url_for_target(probe_target.unwrap_or_default())
                 .expect("validated non-preset provider must have baseURL");
             let url = models_url_for(provider, base_url);
-            let (key_name, key) = match key_reference(provider) {
-                Some(name) => {
-                    let resolved = resolve_key(&name, &sources);
-                    (Some(name), resolved)
-                }
-                None => (None, None),
-            };
+            let key_name = key_reference(provider, probe_target.unwrap_or_default());
+            let key = key_name
+                .as_deref()
+                .and_then(|name| resolve_key(name, &sources));
 
             let Some(key) = key else {
                 results.push(EndpointResult {
@@ -217,13 +212,13 @@ pub fn fetch_provider_models<C: ProbeClient>(
     sources: KeySources<'_>,
 ) -> Result<Vec<crate::config::Model>, String> {
     let base_url = target
-        .and_then(|target| provider.base_url_by_target.get(target))
-        .or(provider.base_url.as_ref())
+        .and_then(|target| provider.base_url_for_target(target))
         .ok_or_else(|| "preset provider has no model endpoint".to_string())?;
     let api = provider
         .api
         .ok_or_else(|| "preset provider has no API kind".to_string())?;
-    let name = key_reference(provider).ok_or_else(|| "invalid key reference".to_string())?;
+    let name = key_reference(provider, target.unwrap_or_default())
+        .ok_or_else(|| "invalid key reference".to_string())?;
     let key =
         resolve_key(&name, &sources).ok_or_else(|| "key source is missing or empty".to_string())?;
     let headers = auth_headers(&api, &key.value);
@@ -633,16 +628,14 @@ pub fn probe_manifest_deep<C: ProbeClient>(
             if provider.preset.is_some() {
                 continue;
             }
-            let Some(key_name) = key_reference(provider) else {
+            let Some(key_name) = key_reference(provider, probe_target.unwrap_or_default()) else {
                 continue;
             };
             let Some(key) = resolve_key(&key_name, &sources) else {
                 continue;
             };
             let base_url = provider
-                .base_url_by_target
-                .get(probe_target.unwrap_or_default())
-                .or(provider.base_url.as_ref())
+                .base_url_for_target(probe_target.unwrap_or_default())
                 .expect("validated non-preset provider must have baseURL");
             let Some(request) = stream_request(provider, base_url) else {
                 continue;
@@ -1128,11 +1121,11 @@ fn is_valid_header_name(name: &str) -> bool {
         })
 }
 
-fn key_reference(provider: &crate::config::Provider) -> Option<String> {
+fn key_reference(provider: &crate::config::Provider, target: &str) -> Option<String> {
     provider
-        .key
+        .key_for_target(target)
         .strip_prefix("env:")
-        .or_else(|| provider.key.strip_prefix("file:"))
+        .or_else(|| provider.key_for_target(target).strip_prefix("file:"))
         .map(str::trim)
         .filter(|name| !name.is_empty())
         .map(str::to_string)

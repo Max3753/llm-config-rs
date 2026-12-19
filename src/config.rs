@@ -42,6 +42,8 @@ impl<'de> Deserialize<'de> for Model {
 pub struct Provider {
     pub key: String,
     pub targets: Vec<String>,
+    #[serde(rename = "keyByTarget", default)]
+    pub key_by_target: HashMap<String, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub preset: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -53,6 +55,22 @@ pub struct Provider {
     #[serde(default)]
     pub base_url_by_target: HashMap<String, String>,
     pub models: Vec<Model>,
+}
+
+impl Provider {
+    pub fn key_for_target(&self, target: &str) -> &str {
+        self.key_by_target
+            .get(target)
+            .map(String::as_str)
+            .unwrap_or(&self.key)
+    }
+
+    pub fn base_url_for_target(&self, target: &str) -> Option<&str> {
+        self.base_url_by_target
+            .get(target)
+            .map(String::as_str)
+            .or(self.base_url.as_deref())
+    }
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -134,6 +152,36 @@ impl Manifest {
                     "provider '{}' key must use env:NAME or file:NAME",
                     id
                 ));
+            }
+
+            for (target, key) in &provider.key_by_target {
+                if target.trim().is_empty() {
+                    errors.push(format!(
+                        "provider '{}' keyByTarget target must not be empty",
+                        id
+                    ));
+                } else if !is_known_target(target) {
+                    errors.push(format!(
+                        "provider '{}' keyByTarget has unknown target '{}'",
+                        id, target
+                    ));
+                } else if !provider.targets.iter().any(|item| item == target) {
+                    errors.push(format!(
+                        "provider '{}' keyByTarget target '{}' is not listed in targets",
+                        id, target
+                    ));
+                }
+
+                let valid_prefix = key.starts_with("env:") || key.starts_with("file:");
+                let key_name = key
+                    .strip_prefix("env:")
+                    .or_else(|| key.strip_prefix("file:"));
+                if !valid_prefix || key_name.is_none_or(|name| name.trim().is_empty()) {
+                    errors.push(format!(
+                        "provider '{}' keyByTarget.{} must use env:NAME or file:NAME",
+                        id, target
+                    ));
+                }
             }
 
             if provider.targets.is_empty() {
@@ -338,6 +386,7 @@ providers:
         let provider = Provider {
             key: String::from("file:TEST_API_KEY"),
             targets: vec!["test".to_string()],
+            key_by_target: HashMap::new(),
             preset: None,
             api: Some(ApiKind::OpenaiCompletions),
             base_url: Some(String::from("https://api.openai.com/v1")),
@@ -449,6 +498,7 @@ providers:
         let provider = Provider {
             key: String::from("file:TEST_API_KEY"),
             targets: vec!["test".to_string()],
+            key_by_target: HashMap::new(),
             preset: None,
             api: Some(ApiKind::OpenaiCompletions),
             base_url: Some("https://api.example.com/v1".to_string()),

@@ -47,17 +47,33 @@ pub fn run(manifest_path: String) -> Result<(), String> {
 
 fn configure_ui(context: &egui::Context) {
     let mut style = (*context.style()).clone();
-    style.spacing.item_spacing = egui::vec2(8.0, 8.0);
-    style.spacing.button_padding = egui::vec2(10.0, 6.0);
-    style.spacing.interact_size = egui::vec2(40.0, 28.0);
+    style.spacing.item_spacing = egui::vec2(10.0, 8.0);
+    style.spacing.button_padding = egui::vec2(12.0, 7.0);
+    style.spacing.interact_size = egui::vec2(42.0, 30.0);
     style.visuals = egui::Visuals::dark();
     style.visuals.panel_fill = egui::Color32::from_rgb(24, 27, 32);
-    style.visuals.window_fill = egui::Color32::from_rgb(29, 33, 39);
+    style.visuals.window_fill = egui::Color32::from_rgb(27, 31, 37);
     style.visuals.extreme_bg_color = egui::Color32::from_rgb(15, 17, 21);
     style.visuals.faint_bg_color = egui::Color32::from_rgb(35, 40, 47);
     style.visuals.selection.bg_fill = egui::Color32::from_rgb(30, 94, 104);
     style.visuals.selection.stroke =
         egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(112, 220, 210));
+    style.visuals.widgets.noninteractive.bg_fill = egui::Color32::from_rgb(31, 35, 42);
+    style.visuals.widgets.noninteractive.fg_stroke =
+        egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(192, 201, 208));
+    style.visuals.widgets.inactive.bg_fill = egui::Color32::from_rgb(38, 44, 51);
+    style.visuals.widgets.inactive.fg_stroke =
+        egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(205, 214, 220));
+    style.visuals.widgets.inactive.bg_stroke =
+        egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(67, 78, 87));
+    style.visuals.widgets.hovered.bg_fill = egui::Color32::from_rgb(47, 68, 72);
+    style.visuals.widgets.hovered.bg_stroke =
+        egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(83, 180, 171));
+    style.visuals.widgets.active.bg_fill = egui::Color32::from_rgb(30, 94, 104);
+    style.visuals.widgets.active.bg_stroke =
+        egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(112, 220, 210));
+    style.visuals.widgets.hovered.fg_stroke =
+        egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(174, 241, 233));
     style.visuals.hyperlink_color = egui::Color32::from_rgb(112, 220, 210);
     context.set_style(style);
 }
@@ -74,6 +90,71 @@ fn normalize_path_input(value: &str) -> String {
         }
     }
     path
+}
+
+fn default_manifest_path() -> String {
+    std::env::var_os("LOCALAPPDATA")
+        .map(|root| {
+            std::path::PathBuf::from(root)
+                .join("llm-config-rs")
+                .join("llm.config.yaml")
+        })
+        .unwrap_or_else(|| std::path::PathBuf::from("llm.config.yaml"))
+        .display()
+        .to_string()
+}
+
+fn gui_settings_path() -> std::path::PathBuf {
+    std::env::var_os("LOCALAPPDATA")
+        .map(std::path::PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("HOME")
+                .map(std::path::PathBuf::from)
+                .map(|home| home.join(".config"))
+        })
+        .unwrap_or_else(|| std::path::PathBuf::from("."))
+        .join("llm-config-rs")
+        .join("gui-settings.json")
+}
+
+fn remembered_manifest_path() -> Option<String> {
+    let settings = std::fs::read_to_string(gui_settings_path()).ok()?;
+    let value: serde_json::Value = serde_json::from_str(&settings).ok()?;
+    let path = value.get("last_manifest_path")?.as_str()?.trim();
+    (!path.is_empty() && Path::new(path).is_file()).then(|| path.to_string())
+}
+
+fn remember_manifest_path(path: &str) -> Result<(), String> {
+    let settings_path = gui_settings_path();
+    let parent = settings_path
+        .parent()
+        .ok_or_else(|| "could not determine GUI settings directory".to_string())?;
+    std::fs::create_dir_all(parent)
+        .map_err(|error| format!("could not create GUI settings directory: {error}"))?;
+    let contents = serde_json::to_vec_pretty(&serde_json::json!({
+        "last_manifest_path": path
+    }))
+    .map_err(|error| format!("could not serialize GUI settings: {error}"))?;
+    std::fs::write(settings_path, contents)
+        .map_err(|error| format!("could not save GUI settings: {error}"))
+}
+
+fn choose_manifest_save_path(current: &str) -> Option<String> {
+    let current = normalize_path_input(current);
+    let current_path = std::path::Path::new(&current);
+    let mut dialog = rfd::FileDialog::new()
+        .add_filter("YAML manifest", &["yaml", "yml"])
+        .set_title("Choose manifest output path");
+    if let Some(parent) = current_path
+        .parent()
+        .filter(|path| !path.as_os_str().is_empty())
+    {
+        dialog = dialog.set_directory(parent);
+    }
+    if let Some(file_name) = current_path.file_name().and_then(|name| name.to_str()) {
+        dialog = dialog.set_file_name(file_name);
+    }
+    dialog.save_file().map(|path| path.display().to_string())
 }
 
 fn install_cjk_font(context: &egui::Context) {
@@ -167,13 +248,73 @@ impl eframe::App for GuiApp {
         egui::TopBottomPanel::top("workspace-command-bar")
             .frame(
                 egui::Frame::side_top_panel(&context.style())
-                    .inner_margin(egui::Margin::symmetric(14.0, 10.0)),
+                    .inner_margin(egui::Margin::symmetric(16.0, 11.0)),
             )
             .show(context, |ui| {
+                ui.horizontal(|ui| {
+                    egui::Frame::none()
+                        .fill(egui::Color32::from_rgb(30, 94, 104))
+                        .inner_margin(egui::Margin::symmetric(8.0, 5.0))
+                        .show(ui, |ui| {
+                            ui.label(
+                                egui::RichText::new("LC")
+                                    .strong()
+                                    .color(egui::Color32::from_rgb(226, 250, 247)),
+                            );
+                        });
+                    ui.vertical(|ui| {
+                        ui.heading(egui::RichText::new("llm-config-rs").strong());
+                        ui.small(
+                            egui::RichText::new(tr(
+                                self.language,
+                                "LOCAL CONFIGURATION CONTROL CENTER",
+                                "本地配置控制中心",
+                            ))
+                            .color(egui::Color32::from_rgb(139, 157, 165)),
+                        );
+                    });
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui
+                            .selectable_label(self.language == Language::Chinese, "中文")
+                            .clicked()
+                        {
+                            self.language = Language::Chinese;
+                        }
+                        if ui
+                            .selectable_label(self.language == Language::English, "English")
+                            .clicked()
+                        {
+                            self.language = Language::English;
+                        }
+                        ui.separator();
+                        if self.manifest_dirty {
+                            status_badge(
+                                ui,
+                                tr(self.language, "Draft changes", "有草稿修改"),
+                                egui::Color32::YELLOW,
+                            );
+                        }
+                        if self.reachability_pending {
+                            status_badge(
+                                ui,
+                                tr(self.language, "Checking", "检测中"),
+                                egui::Color32::LIGHT_BLUE,
+                            );
+                        } else if self.reachability_error.is_none() && !self.reachability.is_empty()
+                        {
+                            status_badge(
+                                ui,
+                                tr(self.language, "Checks ready", "检查完成"),
+                                egui::Color32::LIGHT_GREEN,
+                            );
+                        }
+                    });
+                });
+                ui.add_space(9.0);
                 ui.horizontal_wrapped(|ui| {
-                    ui.heading("llm-config-rs");
-                    ui.separator();
-                    ui.label(tr(self.language, "Manifest", "配置清单"));
+                    ui.label(
+                        egui::RichText::new(tr(self.language, "Manifest", "配置清单")).strong(),
+                    );
                     ui.add(
                         egui::TextEdit::singleline(&mut self.manifest_path)
                             .desired_width(420.0)
@@ -189,44 +330,24 @@ impl eframe::App for GuiApp {
                     {
                         reload_manifest = true;
                     }
-                    ui.separator();
-                    if ui
-                        .selectable_label(self.language == Language::English, "English")
-                        .clicked()
-                    {
-                        self.language = Language::English;
-                    }
-                    if ui
-                        .selectable_label(self.language == Language::Chinese, "中文")
-                        .clicked()
-                    {
-                        self.language = Language::Chinese;
-                    }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if self.manifest_dirty {
-                            status_badge(
-                                ui,
-                                tr(self.language, "Draft changes", "有草稿修改"),
-                                egui::Color32::YELLOW,
-                            );
-                        }
-                        if self.reachability_pending {
-                            status_badge(
-                                ui,
-                                tr(self.language, "Checking", "检测中"),
-                                egui::Color32::GRAY,
-                            );
-                        } else if self.reachability_error.is_some() {
+                        if self.reachability_error.is_some() {
                             status_badge(
                                 ui,
                                 tr(self.language, "Diagnostics issue", "诊断异常"),
                                 egui::Color32::LIGHT_RED,
                             );
+                        } else if self.manifest.is_some() {
+                            status_badge(
+                                ui,
+                                tr(self.language, "Workspace ready", "工作区就绪"),
+                                egui::Color32::LIGHT_GREEN,
+                            );
                         } else {
                             status_badge(
                                 ui,
-                                tr(self.language, "Ready", "就绪"),
-                                egui::Color32::LIGHT_GREEN,
+                                tr(self.language, "Choose a manifest", "请选择配置清单"),
+                                egui::Color32::GRAY,
                             );
                         }
                     });
@@ -245,6 +366,12 @@ impl eframe::App for GuiApp {
             self.reload_manifest();
         }
 
+        egui::SidePanel::left("provider-navigation")
+            .resizable(true)
+            .default_width(250.0)
+            .min_width(205.0)
+            .show(context, |ui| self.draw_provider_list(ui));
+
         egui::TopBottomPanel::bottom("write-workflow")
             .frame(
                 egui::Frame::side_top_panel(&context.style())
@@ -252,33 +379,20 @@ impl eframe::App for GuiApp {
             )
             .show(context, |ui| self.draw_manifest_write(ui));
 
-        egui::SidePanel::left("provider-navigation")
-            .resizable(true)
-            .default_width(260.0)
-            .min_width(220.0)
-            .show(context, |ui| self.draw_provider_list(ui));
-
         egui::CentralPanel::default().show(context, |ui| {
             egui::ScrollArea::vertical()
                 .id_salt("inspector-scroll")
+                .auto_shrink([false, false])
                 .show(ui, |ui| {
+                    let available_width = ui.available_width();
+                    ui.set_min_width(available_width);
                     ui.add_space(8.0);
                     self.draw_workspace_summary(ui);
                     ui.add_space(10.0);
                     self.draw_inspector_toolbar(ui);
                     ui.add_space(8.0);
                     match self.active_view {
-                        WorkspaceView::Overview => {
-                            self.draw_provider_details(ui);
-                            ui.add_space(12.0);
-                            ui.collapsing(tr(self.language, "Diagnostics", "诊断"), |ui| {
-                                self.draw_diagnostics(ui)
-                            });
-                            ui.collapsing(
-                                tr(self.language, "Read-only change plan", "只读变更计划"),
-                                |ui| self.draw_plan(ui),
-                            );
-                        }
+                        WorkspaceView::Overview => self.draw_overview(ui),
                         WorkspaceView::Edit => self.draw_editor(ui),
                         WorkspaceView::Targets => self.draw_local_config_paths(ui),
                         WorkspaceView::Preview => self.draw_plan(ui),
@@ -291,27 +405,64 @@ impl eframe::App for GuiApp {
 }
 
 impl GuiApp {
+    fn draw_overview(&mut self, ui: &mut egui::Ui) {
+        self.draw_provider_matrix(ui);
+    }
+
     fn draw_inspector_toolbar(&mut self, ui: &mut egui::Ui) {
         let language = self.language;
         ui.horizontal_wrapped(|ui| {
-            ui.strong(tr(language, "Inspector", "检查器"));
-            if let Some(provider_id) = &self.selected_provider {
-                ui.label(format!("/ {provider_id}"));
-            }
-            ui.separator();
             for (view, label_en, label_zh) in [
-                (WorkspaceView::Overview, "Overview", "概览"),
-                (WorkspaceView::Edit, "Edit", "编辑"),
+                (WorkspaceView::Overview, "Providers", "服务商"),
                 (WorkspaceView::Targets, "Targets", "目标"),
                 (WorkspaceView::Preview, "Preview", "预览"),
                 (WorkspaceView::Diagnostics, "Diagnostics", "诊断"),
             ] {
-                if ui
-                    .selectable_label(self.active_view == view, tr(language, label_en, label_zh))
-                    .clicked()
-                {
+                if view_tab(
+                    ui,
+                    self.active_view == view,
+                    tr(language, label_en, label_zh),
+                ) {
                     self.active_view = view;
                 }
+            }
+            ui.separator();
+            if ui
+                .add_enabled(
+                    self.selected_provider.is_some() && self.manifest.is_some(),
+                    egui::Button::new(tr(language, "Edit selected", "编辑所选")),
+                )
+                .clicked()
+            {
+                self.start_edit_provider();
+                self.active_view = WorkspaceView::Edit;
+            }
+            if ui
+                .add_enabled(
+                    self.selected_provider.as_deref().is_some_and(|id| {
+                        self.manifest
+                            .as_ref()
+                            .and_then(|manifest| manifest.providers.get(id))
+                            .is_some_and(|provider| provider.preset.is_none())
+                    }),
+                    egui::Button::new(tr(language, "Duplicate for another API", "复制为另一协议")),
+                )
+                .clicked()
+            {
+                self.start_duplicate_provider();
+            }
+            if ui
+                .add_enabled(
+                    self.manifest.is_some()
+                        || self
+                            .import_preview
+                            .as_ref()
+                            .is_some_and(|preview| preview.entries.is_empty()),
+                    egui::Button::new(tr(language, "New provider", "新增服务商")),
+                )
+                .clicked()
+            {
+                self.start_new_provider();
             }
         });
     }
@@ -356,7 +507,96 @@ fn status_color(status: Option<bool>) -> egui::Color32 {
 }
 
 fn status_badge(ui: &mut egui::Ui, text: impl Into<egui::RichText>, color: egui::Color32) {
-    ui.colored_label(color, text);
+    let fill = egui::Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), 28);
+    let stroke = egui::Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), 105);
+    egui::Frame::none()
+        .fill(fill)
+        .stroke(egui::Stroke::new(1.0_f32, stroke))
+        .inner_margin(egui::Margin::symmetric(7.0, 3.0))
+        .show(ui, |ui| ui.label(text.into().color(color).strong()));
+}
+
+fn view_tab(ui: &mut egui::Ui, selected: bool, label: &'static str) -> bool {
+    let fill = if selected {
+        egui::Color32::from_rgb(31, 67, 70)
+    } else {
+        egui::Color32::TRANSPARENT
+    };
+    let stroke = if selected {
+        egui::Color32::from_rgb(76, 174, 166)
+    } else {
+        egui::Color32::TRANSPARENT
+    };
+    egui::Frame::none()
+        .fill(fill)
+        .stroke(egui::Stroke::new(1.0_f32, stroke))
+        .inner_margin(egui::Margin::symmetric(10.0, 5.0))
+        .show(ui, |ui| ui.selectable_label(selected, label))
+        .inner
+        .clicked()
+}
+
+fn metric_tile(ui: &mut egui::Ui, label: &'static str, value: String, detail: impl Into<String>) {
+    egui::Frame::none()
+        .fill(egui::Color32::from_rgb(28, 33, 39))
+        .stroke(egui::Stroke::new(
+            1.0_f32,
+            egui::Color32::from_rgb(54, 66, 75),
+        ))
+        .inner_margin(egui::Margin::symmetric(12.0, 9.0))
+        .show(ui, |ui| {
+            ui.small(egui::RichText::new(label).color(egui::Color32::from_rgb(155, 171, 180)));
+            ui.label(
+                egui::RichText::new(value)
+                    .size(22.0)
+                    .strong()
+                    .color(egui::Color32::from_rgb(224, 239, 241)),
+            );
+            ui.small(
+                egui::RichText::new(detail.into()).color(egui::Color32::from_rgb(130, 145, 153)),
+            );
+        });
+}
+
+fn surface_frame(ui: &egui::Ui) -> egui::Frame {
+    egui::Frame::group(&ui.style())
+        .fill(egui::Color32::from_rgb(29, 34, 41))
+        .stroke(egui::Stroke::new(
+            1.0_f32,
+            egui::Color32::from_rgb(51, 61, 70),
+        ))
+        .inner_margin(egui::Margin::symmetric(12.0, 11.0))
+}
+
+fn section_title(
+    ui: &mut egui::Ui,
+    title: impl Into<egui::RichText>,
+    description: impl Into<egui::RichText>,
+) {
+    ui.horizontal_wrapped(|ui| {
+        ui.strong(title);
+        ui.label(description.into().weak());
+    });
+}
+
+fn is_error_message(message: &str) -> bool {
+    [
+        "failed",
+        "Failed",
+        "error",
+        "Error",
+        "invalid",
+        "Invalid",
+        "失败",
+        "错误",
+        "无效",
+        "请",
+        "不可",
+        "不存在",
+        "already exists",
+    ]
+    .iter()
+    .any(|marker| message.contains(marker))
 }
 
 #[cfg(test)]
@@ -392,6 +632,7 @@ fn clone_manifest(manifest: &Manifest) -> Manifest {
                     Provider {
                         key: provider.key.clone(),
                         targets: provider.targets.clone(),
+                        key_by_target: provider.key_by_target.clone(),
                         preset: provider.preset.clone(),
                         api: provider.api,
                         base_url: provider.base_url.clone(),
