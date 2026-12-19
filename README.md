@@ -66,6 +66,16 @@ GUI 启动后会显示检测到的目标和配置路径。首次使用时可以�
 
 Provider 编辑内容先保存在内存中。写入 manifest 需要选择输出路径并明确确认；目标配置应用是独立的后续动作。应用前可以查看 OpenCode、DSH 或 Codex 的差异计划，确认后再写入。
 
+### GUI 界面
+
+首次启动且尚未加载 manifest 时，GUI 会进入工作区设置页面。它会只读扫描本机配置，展示发现的 Coding Agent 和 provider 导入预览；用户确认后才生成并加载 manifest。
+
+![首次启动工作区设置：扫描本机工具并预览 provider 导入](docs/images/first-run-workspace.png)
+
+加载 manifest 后，可以在 Providers 工作区统一查看 provider、模型、目标和实时检查状态，并继续编辑或生成目标配置计划。
+
+![Provider 工作区：查看 provider、模型和目标状态](docs/images/provider-workspace.png)
+
 ## CLI 命令
 
 | 命令 | 作用 |
