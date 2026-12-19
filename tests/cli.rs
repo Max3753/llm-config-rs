@@ -455,15 +455,6 @@ fn validate_missing_file_fails() {
 }
 
 #[test]
-fn no_arguments_print_usage() {
-    let output = run_cli(&[]);
-    let stderr = String::from_utf8_lossy(&output.stderr);
-
-    assert!(!output.status.success());
-    assert!(stderr.contains("usage:"));
-}
-
-#[test]
 fn validate_missing_path_prints_usage() {
     let output = run_cli(&["validate"]);
     let stderr = String::from_utf8_lossy(&output.stderr);

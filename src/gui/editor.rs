@@ -121,6 +121,51 @@ impl GuiApp {
                 .key_reference_custom
                 .clone()
                 .unwrap_or_else(|| format!("{}:{display_key_name}", draft.key_channel.prefix()));
+            let provider_id_changed = draft
+                .original_id
+                .as_deref()
+                .is_some_and(|original_id| original_id != draft.id);
+            let suggested_reference = format!(
+                "{}:{}",
+                draft.key_channel.prefix(),
+                suggested_key_name(&draft.id)
+            );
+            if provider_id_changed && draft.key_name == "API_KEY" {
+                ui.horizontal_wrapped(|ui| {
+                    status_badge(
+                        ui,
+                        tr(
+                            language,
+                            "Generic API_KEY reference is still in use",
+                            "当前仍在使用通用 API_KEY 引用",
+                        ),
+                        egui::Color32::YELLOW,
+                    );
+                    ui.small(tr(
+                        language,
+                        "Changing the provider ID does not replace an existing key automatically.",
+                        "修改服务商 ID 不会自动替换已有密钥。",
+                    ));
+                });
+                ui.horizontal_wrapped(|ui| {
+                    if ui
+                        .button(format!(
+                            "{}: {suggested_reference}",
+                            tr(language, "Use provider-specific reference", "使用服务商专属引用")
+                        ))
+                        .clicked()
+                    {
+                        draft.key_name = suggested_key_name(&draft.id);
+                        draft.key_name_auto_generated = false;
+                        draft.key_reference_custom = None;
+                    }
+                    ui.small(tr(
+                        language,
+                        "This changes the manifest reference only; the existing API_KEY file is untouched.",
+                        "这只修改配置清单中的引用，不会改动已有 API_KEY 文件。",
+                    ));
+                });
+            }
             let custom_option = "__custom_default_reference__".to_string();
             let mut selected_default_reference = Some(default_reference.clone());
             ui.horizontal(|ui| {

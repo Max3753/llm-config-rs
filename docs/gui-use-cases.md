@@ -147,6 +147,7 @@ cargo run --features gui -- gui
 - 原 manifest 文件内容保持不变。
 - Overview、只读计划和密钥状态反映内存中的草稿。
 - 默认密钥引用和默认服务地址会被所有目标继承；填写目标专属覆盖项后，仅对应目标使用覆盖值。
+- 编辑已有 Provider 并修改 ID 后，原密钥引用会保留；如果仍使用通用 `API_KEY`，编辑器会提供切换到新的 Provider 专属引用的按钮。切换只修改 manifest 草稿，不会自动替换旧密钥文件。
 - 切换左侧 provider 后，编辑器会关闭旧草稿；再次点击“编辑所选服务商”即可编辑当前 provider。
 
 ## 用例 6：创建 dsh preset provider

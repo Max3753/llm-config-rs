@@ -48,6 +48,8 @@ cargo run --features gui -- gui [manifest-path]
 
 Windows 也可以运行仓库根目录的 `start.bat`。
 
+发布压缩包中的 `llm-config-rs.exe` 可以直接双击启动 GUI；不提供命令行参数时会自动进入 GUI。需要使用 CLI 时，在终端中为它提供命令参数即可。
+
 ### GUI 工作流
 
 ```mermaid
@@ -142,6 +144,7 @@ providers:
 - `file:NAME` 默认读取用户目录下的 `.llmcfg/keys/NAME`。
 - GUI 的 API Key 输入框会遮蔽内容，保存时写入本地密钥文件，manifest 仍只保存引用。
 - 新建 provider 默认使用独立的 `<PROVIDER_ID>_API_KEY` 引用名，避免覆盖通用 `API_KEY`。
+- 编辑已有 provider 时会保留原密钥引用；如果修改 ID 后仍使用通用 `API_KEY`，GUI 会提供切换到 provider 专属引用的按钮，旧密钥文件不会被自动覆盖。
 - 已存在的密钥文件替换前需要再次确认。
 - 缺少密钥时探测会跳过认证请求；HTTP `401`/`403` 或认证错误会标记为 rejected，成功返回模型列表才标记为 accepted。
 - HTTPS 使用系统根证书和主机名校验，不因证书错误降级为明文。

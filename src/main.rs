@@ -69,6 +69,11 @@ fn usage() -> &'static str {
 }
 
 fn parse_args(args: &[String]) -> Result<Command, String> {
+    if args.len() == 1 {
+        return Ok(Command::Gui {
+            manifest_path: String::new(),
+        });
+    }
     if args.len() < 2 {
         return Err(usage().to_string());
     }
@@ -869,5 +874,19 @@ fn main() {
     if let Err(error) = result {
         eprintln!("{error}");
         std::process::exit(1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Command, parse_args};
+
+    #[test]
+    fn no_arguments_start_gui() {
+        let args = vec!["llm-config-rs".to_string()];
+        assert!(matches!(
+            parse_args(&args),
+            Ok(Command::Gui { manifest_path }) if manifest_path.is_empty()
+        ));
     }
 }
