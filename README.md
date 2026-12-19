@@ -217,6 +217,9 @@ cargo run -- apply --yes --target myagent --adapter <adapter-program> <manifest-
 - [GUI 验收用例](docs/gui-use-cases.md)
 - [自定义 target 示例](tests/fixtures/custom-json-adapter.cmd)
 - [示例 manifest](tests/fixtures/minimal.yaml)
+- [贡献指南](CONTRIBUTING.md)
+- [安全漏洞报告](SECURITY.md)
+- [MIT 许可证](LICENSE)
 
 本地检查：
 
