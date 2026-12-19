@@ -10,3 +10,4 @@ secrets.env
 *.pem
 /.birdview/
 /tmp/
+/dist/
